@@ -451,6 +451,55 @@ body.sin-sesion .contenido { grid-column: 1 / 3; }
 .tarjeta.entrada .aviso { margin-top: 10px; }
 .usuario { cursor: pointer; }
 
+/* ---------- Celulares (hasta 760 px de ancho) ----------
+   El menú lateral pasa a una barra de pestañas abajo (ícono + nombre corto, data-corto); arriba, logo y usuario.
+   Formularios en una columna, ficha y diálogos a pantalla completa, tablas que se deslizan de costado. */
+@media (max-width: 760px) {
+  .app { margin: 0; border: 0; border-radius: 0; height: 100vh; height: 100dvh; grid-template-columns: minmax(0, 1fr); grid-template-rows: 56px minmax(0, 1fr) auto; }
+  .barra-sup { grid-column: 1; padding: 0 14px; gap: 12px; }
+  .barra-sup img { height: 24px; }
+  .barra-sup .app-nombre { padding-left: 12px; font-size: 14px; white-space: nowrap; }
+  .chip-periodo { display: none; }
+  .usuario { font-size: 0; gap: 0; }
+  .usuario::before { width: 32px; height: 32px; font-size: 14px; }
+  .lateral { grid-row: 3; grid-column: 1; display: flex; gap: 2px; padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); overflow-x: auto; overflow-y: hidden;
+    border-right: 0; border-top: 1px solid var(--linea); background: var(--vidrio-fuerte); scrollbar-width: none; }
+  .lateral::-webkit-scrollbar { display: none; }
+  .lateral .rotulo, .lateral .sep, .indicador { display: none; }
+  .lateral a { flex: 1 1 0; min-width: 0; flex-direction: column; gap: 3px; padding: 7px 0; margin: 0; font-size: 10.5px; letter-spacing: -.1px; white-space: nowrap; line-height: 1.1; text-align: center; border-radius: 12px; }
+  .lateral a:hover { transform: none; }
+  .lateral a .txt { display: none; }
+  .lateral a::after { content: attr(data-corto); }
+  .lateral a.activo { background: var(--vidrio-fuerte); box-shadow: var(--sombra); }
+  .lateral svg { width: 21px; height: 21px; }
+  .contenido, body.sin-sesion .contenido { grid-column: 1; padding: 18px 14px 28px; }
+  h1 { font-size: 23px; }
+  .encabezado { flex-wrap: wrap; align-items: flex-start; margin-bottom: 16px; }
+  .encabezado > :last-child:not(:first-child) { display: flex; flex-wrap: wrap; gap: 8px; }
+  .herramientas { flex-wrap: wrap; gap: 8px; }
+  .herramientas .buscar { flex: 1 1 100%; min-width: 0; }
+  .herramientas > select { flex: 1 1 calc(50% - 4px); min-width: 0; }
+  .tarjeta { padding: 16px; }
+  .form { grid-template-columns: minmax(0, 1fr); }
+  .form label.ancho { grid-column: 1; }
+  .ficha { grid-template-columns: 112px minmax(0, 1fr); }
+  table.datos { font-size: 13px; }
+  table.datos td, table.datos th { padding: 10px 8px; }
+  .panel { top: 0; right: 0; bottom: 0; width: 100%; max-width: 100%; border-radius: 0; border: 0; }
+  .panel header, .panel .cuerpo { padding-left: 16px; padding-right: 16px; }
+  .dialogo, .dialogo.ancho { width: calc(100% - 20px); max-width: none; max-height: calc(100% - 24px); padding: 20px 16px; border-radius: 20px; }
+  .pie-dialogo { flex-wrap: wrap; }
+  .pie-dialogo .btn { flex: 1 1 auto; justify-content: center; }
+  .mensaje-flotante { bottom: calc(84px + env(safe-area-inset-bottom)); }
+  .barra-seleccion { flex-wrap: wrap; bottom: 8px; }
+  .grupo-aviso ul { padding-left: 14px; columns: 1; }
+  .grupo-aviso .det { padding-left: 14px; }
+  .tarjeta.entrada { margin-top: 3vh; }
+  .grilla-kpi { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+  .kpi .valor { font-size: 30px; margin-top: 6px; }
+  input, select, textarea { font-size: 16px; }   /* en iPhone, menos de 16 px hace zoom al escribir */
+}
+
 </style>
 <script>
 // Generado por herramientas/construir.js: no editar.
@@ -467,7 +516,7 @@ var URL_SISTEMA = "https://script.google.com/macros/s/AKfycbwQGVH4S_gJ20OvtMFMCy
 <div class="fondo" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
 <div class="app">
   <header class="barra-sup">
-    <img id="logo" alt="neo">
+    <a href="#inicio" class="logo-inicio" id="logoInicio" title="Ir al inicio" aria-label="Ir al inicio"><img id="logo" alt="neo"></a>
     <span class="app-nombre">Gestión de Personal</span>
     <span class="espacio"></span>
     <span class="chip-periodo" id="chipPeriodo"></span>
@@ -477,14 +526,14 @@ var URL_SISTEMA = "https://script.google.com/macros/s/AKfycbwQGVH4S_gJ20OvtMFMCy
   <nav class="lateral" id="nav">
     <div class="indicador" id="indicador" aria-hidden="true"></div>
     <div class="rotulo">MENÚ</div>
-    <a href="#inicio" data-p="inicio"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Inicio</a>
-    <a href="#empleados" data-p="empleados"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M17 11a3 3 0 1 0 0-6M22 21a6 6 0 0 0-4-5.6"/></svg>Empleados</a>
-    <a href="#obras" data-p="obras"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18M5 21V8l7-5 7 5v13M9 21v-6h6v6"/></svg>Obras</a>
-    <a href="#planillas" data-p="planillas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9V3h12v6M6 18H4a1 1 0 0 1-1-1v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6a1 1 0 0 1-1 1h-2"/><path d="M6 14h12v7H6z"/></svg>Planillas de ingreso y salida</a>
-    <a href="#pedidos" data-p="pedidos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3L3 6l2 5 2-1v11h10V10l2 1 2-5-5-3a4 4 0 0 1-8 0z"/></svg>Pedidos de ropa</a>
-    <a href="#historial" data-p="historial"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 3"/></svg>Historial de emisiones</a>
+    <a href="#inicio" data-p="inicio" data-corto="Inicio" title="Inicio"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span class="txt">Inicio</span></a>
+    <a href="#empleados" data-p="empleados" data-corto="Empleados" title="Empleados"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M17 11a3 3 0 1 0 0-6M22 21a6 6 0 0 0-4-5.6"/></svg><span class="txt">Empleados</span></a>
+    <a href="#obras" data-p="obras" data-corto="Obras" title="Obras"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18M5 21V8l7-5 7 5v13M9 21v-6h6v6"/></svg><span class="txt">Obras</span></a>
+    <a href="#planillas" data-p="planillas" data-corto="Planillas" title="Planillas de ingreso y salida"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9V3h12v6M6 18H4a1 1 0 0 1-1-1v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6a1 1 0 0 1-1 1h-2"/><path d="M6 14h12v7H6z"/></svg><span class="txt">Planillas de ingreso y salida</span></a>
+    <a href="#pedidos" data-p="pedidos" data-corto="Ropa" title="Pedidos de ropa"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3L3 6l2 5 2-1v11h10V10l2 1 2-5-5-3a4 4 0 0 1-8 0z"/></svg><span class="txt">Pedidos de ropa</span></a>
+    <a href="#historial" data-p="historial" data-corto="Historial" title="Historial de emisiones"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 3"/></svg><span class="txt">Historial de emisiones</span></a>
     <div class="sep"></div>
-    <a href="#configuracion" data-p="configuracion"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Configuración</a>
+    <a href="#configuracion" data-p="configuracion" data-corto="Ajustes" title="Configuración"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span class="txt">Configuración</span></a>
   </nav>
 
   <main class="contenido" id="contenido"><div class="cargando">Cargando datos…</div></main>
@@ -1754,6 +1803,10 @@ if (typeof module !== 'undefined') module.exports = Listado;
   function botonQuitar(atributo, rotulo) { return '<button type="button" class="btn-quitar" ' + atributo + ' title="' + esc(rotulo) + '" aria-label="' + esc(rotulo) + '">' + ICO.quitar + '</button>'; }
 
   $('#logo').src = RECURSOS.logo;
+  // El logo lleva al inicio (si ya estás en Inicio, la vuelve a mostrar desde arriba).
+  $('#logoInicio').addEventListener('click', function (ev) {
+    if ((location.hash || '#inicio') === '#inicio') { ev.preventDefault(); if (D) ir(); }
+  });
 
   // ---------- servidor ----------
   // Sesión (nombre + contraseña, D37/D39): el servidor la firma al entrar (vence a los 90 días); se guarda en esta PC y va en cada llamada.
