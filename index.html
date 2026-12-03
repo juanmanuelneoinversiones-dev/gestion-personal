@@ -266,6 +266,18 @@ table.datos td.chk, table.datos th.chk { width: 40px; padding-right: 0; }
 .grilla-obras { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 16px; }
 .obra:hover { transform: translateY(-3px); box-shadow: var(--sombra-alta); background: var(--vidrio-fuerte); }
 .obra h3 { font-size: 15px; }
+/* Ficha de obra (D49) */
+.enlace-obra { color: inherit; text-decoration: none; }
+.enlace-obra:hover { text-decoration: underline; text-underline-offset: 3px; }
+.volver { display: inline-block; font-size: 13.5px; color: var(--negro-60); text-decoration: none; margin-bottom: 6px; }
+.volver:hover { color: var(--negro); }
+.kpi.sin-ir { cursor: default; }
+.kpi.sin-ir:hover { transform: none; }
+.ob-sec { margin-top: 20px; }
+.ob-sec tbody tr[data-id] { cursor: pointer; }
+.mov { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+.mov.entra { background: var(--ok-fondo); color: var(--ok); }
+.mov.sale { background: var(--naranja-10); color: var(--negro); }
 .obra .cant { font-size: 34px; font-weight: 700; margin-top: 6px; letter-spacing: -.5px; }
 .obra .acciones { display: flex; gap: 6px; margin-top: 16px; flex-wrap: wrap; }
 .obra.archivada { opacity: .65; }
@@ -1330,7 +1342,33 @@ var Evolucion = (function () {
     return { nombres: nombres, valor: valor };
   }
 
-  return { inicio: inicio, fechas: fechas, serie: serie, grupos: grupos, sumarDias: sumarDias, SIN: SIN, OTROS: OTROS, MAX_GRUPOS: MAX_GRUPOS };
+  /**
+   * Entradas y salidas de una obra (ficha de obra, D49): recorre los movimientos del más nuevo al más viejo
+   * y anota cada vez que alguien pasó a estar (o dejó de estar) activo en esa obra.
+   * @returns [{fecha, empleado_id, sentido: 'entra'|'sale', motivo: 'alta'|'reincorporacion'|'cambio_obra'|'baja', otra}]
+   *          del más nuevo al más viejo; `otra` = la obra de donde vino o a donde fue (cambio de obra).
+   */
+  function movimientosObra(empleados, eventos, obra, desde) {
+    var st = {};
+    empleados.forEach(function (e) { st[e.id] = { existe: true, estado: e.estado, obra: e.obra || '' }; });
+    var adentro = function (s) { return s.existe && s.estado === 'activo' && s.obra === obra; };
+    var evs = eventos.filter(function (e) { return e.fecha_conocida && e.fecha && st[e.empleado_id]; })
+      .sort(function (a, b) { return a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : (b.id || 0) - (a.id || 0); });
+    var r = [];
+    evs.forEach(function (ev) {
+      var s = st[ev.empleado_id], despues = { existe: s.existe, estado: s.estado, obra: s.obra };
+      deshacer(s, ev);
+      if (desde && ev.fecha < desde) return;
+      var a = adentro(s), d = adentro(despues);
+      if (a === d) return;
+      var motivo = ev.tipo === 'cambio_obra' ? 'cambio_obra' : ev.tipo === 'baja' ? 'baja' : ev.tipo === 'reincorporacion' ? 'reincorporacion' : 'alta';
+      r.push({ fecha: ev.fecha, empleado_id: ev.empleado_id, sentido: d ? 'entra' : 'sale', motivo: motivo,
+        otra: motivo === 'cambio_obra' ? (d ? s.obra : despues.obra) : '' });
+    });
+    return r;
+  }
+
+  return { inicio: inicio, fechas: fechas, serie: serie, grupos: grupos, movimientosObra: movimientosObra, sumarDias: sumarDias, SIN: SIN, OTROS: OTROS, MAX_GRUPOS: MAX_GRUPOS };
 })();
 
 if (typeof module !== 'undefined') module.exports = Evolucion;
@@ -2647,7 +2685,8 @@ if (typeof module !== 'undefined') module.exports = Novedades;
   function ir() {
     if (!D) return;
     var p = pantallaActual();
-    $$('#nav a').forEach(function (a) { a.classList.toggle('activo', a.dataset.p === p); });
+    var menu = p === 'obra' ? 'obras' : p;   // la ficha de una obra queda dentro de «Obras»
+    $$('#nav a').forEach(function (a) { a.classList.toggle('activo', a.dataset.p === menu); });
     cerrarCapas();
     $('#contenido').innerHTML = '';
     animarFilas = true;
@@ -3422,13 +3461,13 @@ if (typeof module !== 'undefined') module.exports = Novedades;
       '<div class="grilla-obras">' + (lista.map(function (o) {
         var n = cuentaPorObra(o.nombre);
         var ser = D.empleados.filter(function (e) { return e.estado === 'activo' && e.obra === o.nombre && e.tipo_planilla === 'mensual'; }).length;
-        return '<section class="tarjeta obra ' + o.estado + '"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><h3>' + esc(o.nombre) + '</h3>' +
+        return '<section class="tarjeta obra ' + o.estado + '"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><h3><a class="enlace-obra" href="#obra?id=' + o.id + '" title="Abrir la ficha de la obra">' + esc(o.nombre) + '</a></h3>' +
           '<span class="estado ' + (o.estado === 'activa' ? 'activo' : 'archivada') + '">' + (o.estado === 'activa' ? 'Activa' : 'Archivada') + '</span></div>' +
           '<div class="cant num">' + n + '</div><div class="sutil" style="font-size:13px">empleados asignados' + (ser ? ' · ' + ser + ' sereno' + (ser > 1 ? 's' : '') : '') + '</div>' +
           '<div class="acciones">' + (o.estado === 'activa'
-            ? '<a class="btn" href="#empleados?obra=' + encodeURIComponent(o.nombre) + '">Ver empleados</a><button class="btn texto" data-renombrar="' + o.id + '">Renombrar</button>' +
+            ? '<a class="btn primario" href="#obra?id=' + o.id + '">Ver ficha</a><a class="btn" href="#empleados?obra=' + encodeURIComponent(o.nombre) + '">Ver empleados</a><button class="btn texto" data-renombrar="' + o.id + '">Renombrar</button>' +
               '<button class="btn texto" data-archivar="' + o.id + '">Archivar</button>'
-            : '<button class="btn texto" data-reactivar="' + o.id + '">Reactivar</button>') + '</div></section>';
+            : '<a class="btn" href="#obra?id=' + o.id + '">Ver ficha</a><button class="btn texto" data-reactivar="' + o.id + '">Reactivar</button>') + '</div></section>';
       }).join('') || '<p class="sutil">No hay obras para mostrar.</p>') + '</div>';
     $('#verArch').addEventListener('change', function (e) { verArchivadas = e.target.checked; pantallas.obras(c); });
     $('#nuevaObra').addEventListener('click', function () {
@@ -3462,6 +3501,127 @@ if (typeof module !== 'undefined') module.exports = Novedades;
       guardar(b, api('reactivarObra', Number(b.dataset.reactivar)), 'Obra reactivada.').catch(function () {});
     }); });
   };
+
+  // ---------- FICHA DE OBRA (D49): dotación, entradas y salidas, evolución, horas y empleados de una obra ----------
+  var MOTIVO_MOV = { alta: 'Alta', reincorporacion: 'Reincorporación', baja: 'Baja', cambio_obra: '' };
+  pantallas.obra = function (c) {
+    var id = Number(new URLSearchParams((location.hash.split('?')[1]) || '').get('id'));
+    var o = D.obras.filter(function (x) { return x.id === id; })[0];
+    if (!o) { c.innerHTML = '<div class="encabezado"><div><h1>Obra</h1><p class="sutil">No se encontró la obra.</p></div></div><a class="btn" href="#obras">← Volver a Obras</a>'; return; }
+    var emp = activos().filter(function (e) { return e.obra === o.nombre; }).sort(porNombre);
+    var serenos = emp.filter(function (e) { return e.tipo_planilla === 'mensual'; }).length;
+    var contar = function (campo, sin) {
+      var m = {}; emp.forEach(function (e) { var k = e[campo] || sin; m[k] = (m[k] || 0) + 1; });
+      return Object.keys(m).map(function (k) { return [k, m[k]]; }).sort(function (a, b) { return (a[0] === sin) - (b[0] === sin) || b[1] - a[1] || a[0].localeCompare(b[0], 'es'); });
+    };
+    var barras = function (lista) {
+      var max = Math.max.apply(null, [1].concat(lista.map(function (x) { return x[1]; })));
+      return lista.length ? '<div class="barras">' + lista.map(function (x) {
+        return '<div class="fila"><span>' + esc(x[0]) + '</span><span class="pista"><span class="relleno" data-w="' + (x[1] / max * 100) + '"></span></span><b class="num">' + x[1] + '</b></div>'; }).join('') + '</div>'
+        : '<p class="sutil">Sin empleados activos.</p>';
+    };
+    var activa = o.estado === 'activa';
+    c.innerHTML =
+      '<div class="encabezado"><div><a class="volver" href="#obras">← Obras</a><h1>' + esc(o.nombre) + ' <span class="estado ' + (activa ? 'activo' : 'archivada') + '" style="vertical-align:middle">' + (activa ? 'Activa' : 'Archivada') + '</span></h1>' +
+        '<p class="sutil">Dotación de hoy, entradas y salidas, evolución y horas de quienes trabajan en esta obra.</p></div>' +
+        '<div style="display:flex;gap:10px;flex-wrap:wrap"><a class="btn" href="#empleados?obra=' + encodeURIComponent(o.nombre) + '">Ver en Empleados</a>' +
+        (activa && emp.length ? '<button class="btn primario" id="obPlanillas">' + ICO.imprimir.replace('<svg', '<svg width="16" height="16"') + ' Imprimir planillas de esta obra</button>' : '') + '</div></div>' +
+      '<div class="grilla-kpi">' + kpi('Empleados activos', emp.length, 'empleados?obra=' + encodeURIComponent(o.nombre), true) +
+        kpi('Serenos', serenos, 'empleados?obra=' + encodeURIComponent(o.nombre)) +
+        '<div class="tarjeta kpi sin-ir"><div class="etiqueta">Entraron · últimos 30 días</div><div class="valor num" id="obEntran">…</div></div>' +
+        '<div class="tarjeta kpi sin-ir"><div class="etiqueta">Salieron · últimos 30 días</div><div class="valor num" id="obSalen">…</div></div></div>' +
+      '<div class="dos-col"><section class="tarjeta"><h2>Por categoría</h2>' + barras(contar('categoria', 'Sin categoría')) + '</section>' +
+        '<section class="tarjeta"><h2>Por cuadrilla</h2>' + barras(contar('cuadrilla', 'Sin cuadrilla')) + '</section></div>' +
+      '<section class="tarjeta ob-sec" id="obEvo"><h2>Evolución · últimos 3 meses</h2><div class="cargando">Reconstruyendo el historial…</div></section>' +
+      '<section class="tarjeta ob-sec" id="obMov"><h2>Entradas y salidas · últimos 3 meses</h2><div class="cargando">Cargando…</div></section>' +
+      '<section class="tarjeta ob-sec" id="obHoras"><h2>Horas y ausencias · últimos 3 meses</h2><div class="cargando">Sumando las quincenas…</div></section>' +
+      '<section class="tarjeta ob-sec"><h2>Empleados activos (' + emp.length + ')</h2>' + (emp.length
+        ? '<div class="tabla-env"><table class="datos"><thead><tr><th>Apellido y nombre</th><th>Categoría</th><th>Cuadrilla</th><th>Último ingreso</th><th>Antigüedad</th></tr></thead><tbody>' +
+          emp.map(function (e) { return '<tr data-id="' + e.id + '"><td><b>' + esc(e.apellido_nombre) + '</b></td><td>' + esc(e.categoria || '—') + '</td><td>' + esc(e.cuadrilla || '—') + '</td>' +
+            '<td>' + esc(e.fecha_ingreso || '—') + '</td><td class="sutil">' + esc(antiguedad(e.fecha_ingreso_iso) || '—') + '</td></tr>'; }).join('') + '</tbody></table></div>'
+        : '<p class="sutil">No tiene empleados activos.</p>') + '</section>' +
+      '<div class="graf-tip" id="obTip" hidden></div>';
+    $$('.kpi[data-ir]', c).forEach(function (k) { k.addEventListener('click', function () { location.hash = k.dataset.ir; }); });
+    $$('tbody tr[data-id]', c).forEach(function (r) { r.addEventListener('click', function () { abrirFicha(Number(r.dataset.id)); }); });
+    var bp = $('#obPlanillas');
+    if (bp) bp.addEventListener('click', function () {
+      asis.tipo = 'ingreso'; asis.modo = 'obras'; asis.obras = {}; asis.obras[o.nombre] = 1; asis.paso = 2; asis.est = null;
+      location.hash = 'planillas';
+    });
+    // Evolución y movimientos: del historial (se pide una vez y se reutiliza mientras no haya cambios).
+    var marcaAct = D.marca ? D.marca.t : 0;
+    var conEventos = function (fn) {
+      if (evoCache && evoCache.marca === marcaAct) { fn(evoCache.eventos); return; }
+      api('evolucion').then(function (evs) { evoCache = { marca: marcaAct, eventos: evs }; fn(evs); })
+        .catch(function (e) { ['#obEvo', '#obMov'].forEach(function (s) { var x = $(s); if (x) $('.cargando', x) && ($('.cargando', x).textContent = e.message); }); });
+    };
+    conEventos(function (evs) { if (location.hash.indexOf('#obra') !== 0) return; dibujarObraEvo(o, evs); dibujarObraMov(o, evs); });
+    dibujarObraHoras(o, emp);
+  };
+  function dibujarObraEvo(o, evs) {
+    var sec = $('#obEvo'); if (!sec) return;
+    var ini = Evolucion.inicio(evs, HOY_ISO), desde = Evolucion.sumarDias(HOY_ISO, -90), recortado = desde <= ini;
+    if (recortado) desde = ini;
+    var s = Evolucion.serie(D.empleados, evs, Evolucion.fechas(desde, HOY_ISO, 1), { por: 'obra', filtro: function (st) { return st.obra === o.nombre; } });
+    var a = s[0], b = s[s.length - 1], dif = b.total - a.total;
+    sec.innerHTML = '<h2>Evolución · últimos 3 meses</h2>' +
+      (s.length > 1 ? '<p class="sutil" style="margin-top:0">Activos en la obra cada día: <b>' + a.total + '</b> el ' + Validaciones.textoFecha(a.fecha) + ' y <b>' + b.total + '</b> hoy (' + signoEvo(dif) + '). Pasá el mouse sobre la línea para ver un día.</p>' : '') +
+      '<div class="evo-graf" id="obGraf"></div>' +
+      (recortado ? '<p class="sutil" style="font-size:12.5px;margin-bottom:0">El registro empieza el ' + Validaciones.textoFecha(ini) + ', cuando se cargó el sistema.' +
+        (s.length < 2 ? ' Por ahora hay un solo día: la línea se va formando con los movimientos que se carguen.' : '') + '</p>' : '');
+    var cont = $('#obGraf'), sv = svgTotal(s, Math.max(300, cont.clientWidth));
+    cont.innerHTML = sv.svg;
+    var zona = $('.evo-zona', sec), cruz = $('.evo-cruz', sec), punto = $('.evo-punto', sec), tip = $('#obTip');
+    zona.addEventListener('mousemove', function (ev) {
+      var r = zona.getBoundingClientRect(), i = s.length < 2 ? 0 : Math.max(0, Math.min(s.length - 1, Math.round((ev.clientX - r.left) / r.width * (s.length - 1))));
+      var xx = sv.x(i);
+      cruz.setAttribute('x1', xx); cruz.setAttribute('x2', xx); cruz.setAttribute('visibility', 'visible');
+      punto.setAttribute('cx', xx); punto.setAttribute('cy', sv.y(s[i].total)); punto.setAttribute('visibility', 'visible');
+      tip.hidden = false; tip.innerHTML = '<b>' + Validaciones.textoFecha(s[i].fecha) + ' · ' + s[i].total + ' activos</b>';
+      tip.style.left = (ev.clientX + 14) + 'px'; tip.style.top = (ev.clientY + 14) + 'px';
+    });
+    zona.addEventListener('mouseleave', function () { tip.hidden = true; cruz.setAttribute('visibility', 'hidden'); punto.setAttribute('visibility', 'hidden'); });
+  }
+  function dibujarObraMov(o, evs) {
+    var sec = $('#obMov'); if (!sec) return;
+    var m = Evolucion.movimientosObra(D.empleados, evs, o.nombre, Evolucion.sumarDias(HOY_ISO, -90));
+    var hace30 = Evolucion.sumarDias(HOY_ISO, -30), ult = m.filter(function (x) { return x.fecha >= hace30; });
+    $('#obEntran').textContent = ult.filter(function (x) { return x.sentido === 'entra'; }).length;
+    $('#obSalen').textContent = ult.filter(function (x) { return x.sentido === 'sale'; }).length;
+    var texto = function (x) {
+      if (x.motivo === 'cambio_obra') return x.sentido === 'entra' ? 'Vino de ' + (x.otra || 'sin obra') : 'Pasó a ' + (x.otra || 'sin obra');
+      return MOTIVO_MOV[x.motivo];
+    };
+    sec.innerHTML = '<h2>Entradas y salidas · últimos 3 meses</h2>' + (m.length
+      ? '<div class="tabla-env"><table class="datos"><thead><tr><th>Fecha</th><th></th><th>Apellido y nombre</th><th>Motivo</th></tr></thead><tbody>' + m.map(function (x) {
+          var e = empleado(x.empleado_id);
+          return '<tr data-id="' + x.empleado_id + '"><td>' + Validaciones.textoFecha(x.fecha) + '</td><td><span class="mov ' + x.sentido + '">' + (x.sentido === 'entra' ? 'Entró' : 'Salió') + '</span></td>' +
+            '<td><b>' + esc(e ? e.apellido_nombre : 'N.º interno ' + x.empleado_id) + '</b></td><td>' + esc(texto(x)) + '</td></tr>'; }).join('') + '</tbody></table></div>'
+      : '<p class="sutil">Nadie entró ni salió de esta obra en los últimos 3 meses' + (Evolucion.inicio(evs, HOY_ISO) > Evolucion.sumarDias(HOY_ISO, -90) ? ' (el registro empieza el ' + Validaciones.textoFecha(Evolucion.inicio(evs, HOY_ISO)) + ')' : '') + '.</p>');
+    $$('tbody tr[data-id]', sec).forEach(function (r) { r.addEventListener('click', function () { if (empleado(Number(r.dataset.id))) abrirFicha(Number(r.dataset.id)); }); });
+  }
+  function dibujarObraHoras(o, emp) {
+    var h = HOY_ISO.split('-').map(Number), d = new Date(h[0], h[1] - 3, 1);
+    var desde = { anio: d.getFullYear(), mes: d.getMonth() + 1 }, hasta = { anio: h[0], mes: h[1] };
+    var ids = {}; emp.forEach(function (e) { ids[e.id] = 1; });
+    api('horasPeriodo', desde, hasta).then(function (qs) {
+      var sec = $('#obHoras'); if (!sec) return;
+      var mias = qs.filter(function (q) { return ids[q.empleado_id]; });
+      var rango = Novedades.MESES[desde.mes - 1].toLowerCase() + ' ' + desde.anio + ' a ' + Novedades.MESES[hasta.mes - 1].toLowerCase() + ' ' + hasta.anio;
+      if (!mias.length) { sec.innerHTML = '<h2>Horas y ausencias · últimos 3 meses</h2><p class="sutil">No hay cuadros del contador cargados entre ' + rango + ' para estos empleados.</p>'; return; }
+      var por = {}; mias.forEach(function (q) { (por[q.empleado_id] = por[q.empleado_id] || []).push(q); });
+      var l = Object.keys(por).map(function (k) { var t = Novedades.sumar(por[k]); t.id = Number(k); t.nombre = empleado(t.id).apellido_nombre; return t; })
+        .filter(function (t) { return t.hs_no_trabajadas || t.hs_enfermedad || t.hs_accidente || t.sin_presentismo; })
+        .sort(function (a, b) { return b.hs_no_trabajadas - a.hs_no_trabajadas || b.hs_enfermedad + b.hs_accidente - a.hs_enfermedad - a.hs_accidente; });
+      sec.innerHTML = '<h2>Horas y ausencias · últimos 3 meses</h2><p style="margin-top:0">' + lineaTotales(Novedades.sumar(mias)) + '</p>' +
+        '<p class="sutil" style="font-size:12.5px">De ' + rango + ', de los ' + emp.length + ' empleados que hoy están en la obra (las horas del cuadro no dicen en qué obra se hicieron).</p>' +
+        (l.length ? '<h3 style="font-size:14px;margin:14px 0 6px">Con ausencias (' + l.length + ')</h3><div class="tabla-env"><table class="datos"><thead><tr><th>Apellido y nombre</th><th class="num">No trab.</th><th class="num">Enfermedad</th><th class="num">Accidente</th><th class="num">Sin present.</th></tr></thead><tbody>' +
+          l.map(function (t) { return '<tr data-id="' + t.id + '"><td><b>' + esc(t.nombre) + '</b></td><td class="num">' + (t.calculadas ? nHs(t.hs_no_trabajadas) : '—') + '</td><td class="num">' + nHs(t.hs_enfermedad) + '</td>' +
+            '<td class="num">' + nHs(t.hs_accidente) + '</td><td class="num">' + t.sin_presentismo + '</td></tr>'; }).join('') + '</tbody></table></div>'
+          : '<p class="sutil">Nadie tuvo ausencias en el período.</p>');
+      $$('tbody tr[data-id]', sec).forEach(function (r) { r.addEventListener('click', function () { abrirFicha(Number(r.dataset.id)); }); });
+    }).catch(function (e) { var sec = $('#obHoras'); if (sec) sec.innerHTML = '<h2>Horas y ausencias</h2><p>' + esc(e.message) + '</p>'; });
+  }
 
   // ---------- PLANILLAS (asistente) ----------
   var asis = { tipo: 'ingreso', paso: 1, periodo: Object.assign({}, periodoActual), modo: 'todas', obras: {}, empleado: '', copias: 1 };
