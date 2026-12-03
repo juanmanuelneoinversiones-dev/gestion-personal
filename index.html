@@ -1137,6 +1137,107 @@ if (typeof module !== 'undefined') module.exports = Graficos;
 </script>
 <script>
 /**
+ * Evolución de la dotación: cuántos activos había cada día, por cuadrilla, obra o categoría.
+ * No hay fotos guardadas: se reconstruye desde el estado actual deshaciendo los movimientos del historial
+ * (altas, bajas, reincorporaciones y cambios de obra, categoría y cuadrilla), del más nuevo al más viejo.
+ * Solo vale desde el inicio del sistema (la migración): antes, las bajas y las obras no tienen fecha conocida.
+ * JS puro (navegador y Node).
+ */
+var Evolucion = (function () {
+  var SIN = { cuadrilla: 'Sin cuadrilla', obra: 'Sin obra', categoria: 'Sin categoría' };
+  var MAX_GRUPOS = 6, OTROS = 'Otros';
+
+  function iso(d) { return d.getUTCFullYear() + '-' + ('0' + (d.getUTCMonth() + 1)).slice(-2) + '-' + ('0' + d.getUTCDate()).slice(-2); }
+  function fecha(s) { var p = String(s).split('-').map(Number); return new Date(Date.UTC(p[0], p[1] - 1, p[2])); }
+  function sumarDias(s, n) { var d = fecha(s); d.setUTCDate(d.getUTCDate() + n); return iso(d); }
+  function sinValor(v) { var t = String(v == null ? '' : v).trim().toLowerCase(); return !t || t === 'sin obra' || t === 'sin cuadrilla' || t === 'sin categoría' || t === 'sin categoria'; }
+
+  /** Primer día con registro: la fecha de la migración (o el primer movimiento con fecha, si no hubo migración). */
+  function inicio(eventos, hoy) {
+    var mig = eventos.filter(function (e) { return e.tipo === 'migracion' && e.fecha; }).map(function (e) { return e.fecha; }).sort();
+    if (mig.length) return mig[0];
+    var otros = eventos.filter(function (e) { return e.fecha_conocida && e.fecha; }).map(function (e) { return e.fecha; }).sort();
+    return otros.length && otros[0] < hoy ? otros[0] : hoy;
+  }
+
+  /** Fechas de la serie entre desde y hasta (incluidas), cada `paso` días, terminando siempre en `hasta`. */
+  function fechas(desde, hasta, paso) {
+    var r = [], f = hasta;
+    while (f >= desde) { r.unshift(f); f = sumarDias(f, -(paso || 1)); }
+    if (r[0] !== desde && desde <= hasta && (paso || 1) > 1) r.unshift(desde);
+    return r;
+  }
+
+  /** Un evento «ingreso» es un alta solo si se cargó como alta (no los reingresos del cuadro del contador ni el de la migración). */
+  function esAlta(ev) { return ev.tipo === 'ingreso' && ev.origen !== 'migracion' && ev.detalle === 'Alta'; }
+
+  /**
+   * @param empleados estado actual [{id, estado, obra, categoria, cuadrilla}]
+   * @param eventos historial [{id, empleado_id, fecha, fecha_conocida, tipo, valor_anterior, detalle, origen}]
+   * @param fs fechas (ascendentes) en que se quiere el conteo
+   * @param op {por: 'cuadrilla'|'obra'|'categoria', filtro?: function(estado) → bool}
+   * @returns [{fecha, total, grupos: {nombre: n}}] en el orden de fs
+   */
+  function serie(empleados, eventos, fs, op) {
+    op = op || {};
+    var por = op.por || 'cuadrilla', filtro = op.filtro || function () { return true; };
+    var st = {};
+    empleados.forEach(function (e) { st[e.id] = { id: e.id, existe: true, estado: e.estado, obra: e.obra || '', categoria: e.categoria || '', cuadrilla: e.cuadrilla || '' }; });
+    var evs = eventos.filter(function (e) { return e.fecha_conocida && e.fecha && st[e.empleado_id]; })
+      .sort(function (a, b) { return a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : (b.id || 0) - (a.id || 0); });
+    var i = 0, res = [];
+    for (var k = fs.length - 1; k >= 0; k--) {
+      var dia = fs[k];
+      // Deshacer lo que pasó después de ese día (el estado queda como al terminar el día).
+      while (i < evs.length && evs[i].fecha > dia) { deshacer(st[evs[i].empleado_id], evs[i]); i++; }
+      var grupos = {}, total = 0;
+      Object.keys(st).forEach(function (id) {
+        var s = st[id];
+        if (!s.existe || s.estado !== 'activo' || !filtro(s)) return;
+        var g = s[por] || SIN[por];
+        grupos[g] = (grupos[g] || 0) + 1; total++;
+      });
+      res.unshift({ fecha: dia, total: total, grupos: grupos });
+    }
+    return res;
+  }
+  function deshacer(s, ev) {
+    var ant = sinValor(ev.valor_anterior) ? '' : String(ev.valor_anterior);
+    if (ev.tipo === 'baja') { s.estado = 'activo'; s.obra = ant; }
+    else if (ev.tipo === 'reincorporacion') { s.estado = 'inactivo'; s.obra = ''; }
+    else if (esAlta(ev)) s.existe = false;
+    else if (ev.tipo === 'cambio_obra') s.obra = ant;
+    else if (ev.tipo === 'cambio_categoria') s.categoria = ant;
+    else if (ev.tipo === 'cambio_cuadrilla') s.cuadrilla = ant;
+  }
+
+  /**
+   * Grupos a dibujar (como mucho MAX_GRUPOS, el resto en «Otros»): ordenados por su máximo en la serie;
+   * «Sin …» va al final. Devuelve {nombres, valores(punto, nombre)}.
+   */
+  function grupos(s, por) {
+    var max = {};
+    s.forEach(function (p) { Object.keys(p.grupos).forEach(function (g) { max[g] = Math.max(max[g] || 0, p.grupos[g]); }); });
+    var sin = SIN[por || 'cuadrilla'];
+    var orden = Object.keys(max).sort(function (a, b) { return ((a === sin) - (b === sin)) || (max[b] - max[a]) || String(a).localeCompare(String(b), 'es'); });
+    var juntar = orden.length > MAX_GRUPOS;
+    var nombres = juntar ? orden.slice(0, MAX_GRUPOS - 1).concat([OTROS]) : orden;
+    var visibles = {}; nombres.forEach(function (n) { visibles[n] = 1; });
+    function valor(p, n) {
+      if (!(juntar && n === OTROS)) return p.grupos[n] || 0;
+      var t = 0; Object.keys(p.grupos).forEach(function (g) { if (!visibles[g]) t += p.grupos[g]; }); return t;
+    }
+    return { nombres: nombres, valor: valor };
+  }
+
+  return { inicio: inicio, fechas: fechas, serie: serie, grupos: grupos, sumarDias: sumarDias, SIN: SIN, OTROS: OTROS, MAX_GRUPOS: MAX_GRUPOS };
+})();
+
+if (typeof module !== 'undefined') module.exports = Evolucion;
+
+</script>
+<script>
+/**
  * Normalización y validación de datos (CUIL, nombres, fechas, textos de catálogo).
  * JS puro (Apps Script V8 y Node). Nunca corrige en silencio: devuelve qué cambió para dejar constancia.
  */
@@ -1951,6 +2052,24 @@ var Listado = (function () {
   }
 
   /** Título según los filtros de Empleados: f = { estado, obra, cat, cuad, q }. */
+  /** Filtros por fecha de ingreso (la última): [clave, texto del menú, texto del título]. */
+  var FILTROS_INGRESO = [['mes', 'Ingresaron este mes', 'ingresaron este mes'], ['30', 'Ingresaron en los últimos 30 días', 'ingresaron en los últimos 30 días'],
+    ['90', 'Ingresaron en los últimos 3 meses', 'ingresaron en los últimos 3 meses'], ['anio', 'Ingresaron este año', 'ingresaron este año'],
+    ['mas1', 'Más de 1 año desde el ingreso', 'más de 1 año desde el ingreso'], ['sin', 'Sin fecha de ingreso', 'sin fecha de ingreso']];
+  function restarDias(hoy, n) { var p = hoy.split('-').map(Number), d = new Date(Date.UTC(p[0], p[1] - 1, p[2] - n)); return d.toISOString().slice(0, 10); }
+  /** ¿La fecha de ingreso (aaaa-mm-dd o vacía) cumple el filtro? hoy: aaaa-mm-dd. */
+  function filtroIngreso(clave, fecha, hoy) {
+    if (!clave) return true;
+    if (clave === 'sin') return !fecha;
+    if (!fecha) return false;
+    if (clave === 'mes') return fecha.slice(0, 7) === hoy.slice(0, 7) && fecha <= hoy;
+    if (clave === 'anio') return fecha.slice(0, 4) === hoy.slice(0, 4) && fecha <= hoy;
+    if (clave === '30') return fecha > restarDias(hoy, 30) && fecha <= hoy;
+    if (clave === '90') return fecha > restarDias(hoy, 90) && fecha <= hoy;
+    if (clave === 'mas1') { var y = Number(hoy.slice(0, 4)) - 1; return fecha <= y + hoy.slice(4); }
+    return true;
+  }
+
   function titulo(f) {
     f = f || {};
     var base = f.estado === 'activo' ? 'Personal activo' : f.estado === 'inactivo' ? 'Personal inactivo' : 'Personal (activos e inactivos)';
@@ -1958,11 +2077,13 @@ var Listado = (function () {
     if (f.obra) partes.push(f.obra === '__sin' ? 'sin obra asignada' : 'Obra ' + f.obra);
     if (f.cat) partes.push(f.cat === '__mensual' ? 'serenos (planilla mensual)' : 'Categoría ' + f.cat);
     if (f.cuad) partes.push('Cuadrilla ' + f.cuad);
+    var fi = FILTROS_INGRESO.filter(function (x) { return x[0] === f.ing; })[0];
+    if (fi) partes.push(fi[2]);
     if (String(f.q || '').trim()) partes.push('búsqueda «' + String(f.q).trim() + '»');
     return base + ' — ' + (partes.length ? partes.join(' · ') : 'General');
   }
 
-  return { COLUMNAS: COLUMNAS, PREDETERMINADAS: PREDETERMINADAS, armar: armar, titulo: titulo };
+  return { COLUMNAS: COLUMNAS, PREDETERMINADAS: PREDETERMINADAS, armar: armar, titulo: titulo, FILTROS_INGRESO: FILTROS_INGRESO, filtroIngreso: filtroIngreso };
 })();
 
 if (typeof module !== 'undefined') module.exports = Listado;
@@ -2308,11 +2429,11 @@ if (typeof module !== 'undefined') module.exports = Listado;
   function acceso(a, ico, t, s) { return '<button class="acceso" data-a="' + a + '"><span class="ico">' + ico + '</span><span><b>' + t + '</b><span>' + s + '</span></span></button>'; }
 
   // ---------- EMPLEADOS ----------
-  var estadoTabla = { q: '', estado: 'activo', obra: '', cat: '', cuad: '', orden: 'apellido_nombre', dir: 1, sel: {} };
+  var estadoTabla = { q: '', estado: 'activo', obra: '', cat: '', cuad: '', ing: '', orden: 'apellido_nombre', dir: 1, sel: {} };
   pantallas.empleados = function (c) {
     var params = new URLSearchParams((location.hash.split('?')[1]) || '');
     // Enlaces desde Inicio: un filtro nuevo empieza sin la búsqueda ni los otros filtros anteriores.
-    if (params.has('estado') || params.has('obra') || params.has('cat')) { estadoTabla.q = ''; estadoTabla.cat = ''; estadoTabla.cuad = ''; estadoTabla.obra = ''; }
+    if (params.has('estado') || params.has('obra') || params.has('cat')) { estadoTabla.q = ''; estadoTabla.cat = ''; estadoTabla.cuad = ''; estadoTabla.obra = ''; estadoTabla.ing = ''; }
     if (params.has('estado')) estadoTabla.estado = params.get('estado');
     if (params.has('obra')) { estadoTabla.obra = params.get('obra'); estadoTabla.estado = 'activo'; }
     if (params.has('cat')) estadoTabla.cat = params.get('cat');
@@ -2327,6 +2448,7 @@ if (typeof module !== 'undefined') module.exports = Listado;
       '<select id="fObra"><option value="">Todas las obras</option><option value="__sin">Sin obra</option>' + opciones(D.obras.map(function (o) { return o.nombre; }), null) + '</select>' +
       '<select id="fCat"><option value="">Todas las categorías</option><option value="__mensual">Planilla mensual (serenos)</option>' + opciones(D.categorias.map(function (x) { return x.nombre; }), null) + '</select>' +
       '<select id="fCuad">' + opciones(D.cuadrillas.map(function (x) { return x.nombre; }), null, 'Todas las cuadrillas') + '</select>' +
+      '<select id="fIng"><option value="">Cualquier fecha de ingreso</option>' + Listado.FILTROS_INGRESO.map(function (x) { return '<option value="' + x[0] + '">' + x[1] + '</option>'; }).join('') + '</select>' +
       '</div>' +
       '<div class="tabla-env" id="listaEnv"><table class="datos"><thead><tr><th class="chk"><input type="checkbox" id="todos" aria-label="Seleccionar todos"></th>' +
       th('apellido_nombre', 'Apellido y nombre') + th('cuil', 'CUIL') + th('categoria', 'Categoría') + th('cuadrilla', 'Cuadrilla') +
@@ -2334,9 +2456,9 @@ if (typeof module !== 'undefined') module.exports = Listado;
       '</tr></thead><tbody id="filas"></tbody></table><div class="pie-tabla" id="pieTabla"></div></div><div id="graficos" hidden></div>' +
       '<div class="barra-seleccion" id="barraSel"><span id="cantSel"></span><span style="flex:1"></span>' +
       '<button class="btn" id="bReasignar">Reasignar obra</button><button class="btn" id="bCategoria">Cambiar categoría</button><button class="btn" id="bBaja">Dar de baja</button><button class="btn texto" id="bLimpiar" style="color:#fff">Cancelar</button></div>';
-    $('#fEstado').value = estadoTabla.estado; $('#fObra').value = estadoTabla.obra; $('#fCat').value = estadoTabla.cat; $('#fCuad').value = estadoTabla.cuad;
+    $('#fEstado').value = estadoTabla.estado; $('#fObra').value = estadoTabla.obra; $('#fCat').value = estadoTabla.cat; $('#fCuad').value = estadoTabla.cuad; $('#fIng').value = estadoTabla.ing || '';
     $('#q').addEventListener('input', function (e) { estadoTabla.q = e.target.value; dibujarFilas(); });
-    [['#fEstado', 'estado'], ['#fObra', 'obra'], ['#fCat', 'cat'], ['#fCuad', 'cuad']].forEach(function (x) {
+    [['#fEstado', 'estado'], ['#fObra', 'obra'], ['#fCat', 'cat'], ['#fCuad', 'cuad'], ['#fIng', 'ing']].forEach(function (x) {
       $(x[0]).addEventListener('change', function (e) { estadoTabla[x[1]] = e.target.value; dibujarFilas(); }); });
     $$('th.ord', c).forEach(function (h) { h.addEventListener('click', function () {
       if (estadoTabla.orden === h.dataset.c) estadoTabla.dir *= -1; else { estadoTabla.orden = h.dataset.c; estadoTabla.dir = 1; }
@@ -2373,6 +2495,7 @@ if (typeof module !== 'undefined') module.exports = Listado;
     '.graf-seg{height:100%;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;min-width:3px;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
     '.graf-seg:first-child{border-radius:4px 0 0 4px}.graf-seg:last-child{border-radius:0 4px 4px 0}.graf-seg:only-child{border-radius:4px}' +
     '.graf-total{font-size:13px;text-align:right;white-space:nowrap}.graf-total em{font-style:normal;color:var(--negro-60,#7a7a7a);margin-left:4px}' +
+    '.graf-reparto{border-bottom:1px solid var(--linea,#e6e6e6);padding-bottom:10px;margin-bottom:6px}.evo-graf{overflow:hidden}.evo-svg{display:block}' +
     '.graf-tabla td.n,.graf-tabla th.n{text-align:right}.graf-tabla td small{color:var(--negro-60,#7a7a7a);margin-left:4px}.graf-tabla tr.tot td{font-weight:700}';
   if (!document.getElementById('cssGraf')) { var stG = document.createElement('style'); stG.id = 'cssGraf'; stG.textContent = CSS_GRAF; document.head.appendChild(stG); }
 
@@ -2403,6 +2526,11 @@ if (typeof module !== 'undefined') module.exports = Listado;
       return '<div class="graf-fila"><div class="graf-nombre" title="' + esc(g.nombre) + '">' + esc(g.nombre) + '</div><div class="graf-barra">' + segs + '</div>' +
         '<div class="graf-total"><b>' + g.total + '</b><em>' + Graficos.pct(g.total, r.total) + '</em></div></div>';
     }).join('');
+    var reparto = '<div class="graf-fila graf-reparto"><div class="graf-nombre">Total</div><div class="graf-barra">' + r.categorias.map(function (c) {
+        var n = r.totales[c], col = colorCat(d.orden, c, oscuro);
+        return '<div class="graf-seg" data-tip="' + esc(c + ' en total: ' + n + ' · ' + Graficos.pct(n, r.total)) + '" style="flex:0 0 calc(' + (n / r.total * 100) + '% - 2px);background:' + col + ';color:' + textoSobre(col) + '">' + (n / r.total >= 0.07 ? Graficos.pct(n, r.total) : '') + '</div>';
+      }).join('') + '</div><div class="graf-total"><b>' + r.total + '</b><em>100 %</em></div></div>';
+    barras = reparto + barras;
     var pctCelda = function (n, g) { return d.base === 'grupo' ? Graficos.pct(n, g.total) : Graficos.pct(n, r.total); };
     var tabla = '<table class="datos graf-tabla"><thead><tr><th>' + (d.por === 'obra' ? 'Obra' : 'Cuadrilla') + '</th>' +
       r.categorias.map(function (c) { return '<th class="n">' + esc(c) + '</th>'; }).join('') + '<th class="n">Total</th></tr></thead><tbody>' +
@@ -2433,7 +2561,8 @@ if (typeof module !== 'undefined') module.exports = Listado;
         '<p class="sutil" style="margin-top:-4px">' + r.total + (r.total === 1 ? ' empleado' : ' empleados') + ' con los filtros de arriba · el % de cada barra es sobre ese total</p>' +
         h.leyenda + h.barras + '</section>' +
         '<div class="tabla-env">' + h.tabla + '</div>' +
-        '<p class="sutil" style="font-size:13px;margin-top:8px">En la tabla, el % de cada celda es ' + (d.base === 'grupo' ? 'dentro de ' + grupoTxt : 'sobre el total') + '.</p>'
+        '<p class="sutil" style="font-size:13px;margin-top:8px">En la tabla, el % de cada celda es ' + (d.base === 'grupo' ? 'dentro de ' + grupoTxt : 'sobre el total') + '.</p>' +
+        '<section class="tarjeta" id="evoSec" style="margin-top:16px"></section>'
       : '<section class="tarjeta"><p class="sutil">Ningún empleado coincide con los filtros.</p></section>') +
       '<div class="graf-tip" id="gTip" hidden></div>';
     $$('#gPor button', cont).forEach(function (b) { b.addEventListener('click', function () { estadoTabla.agrupar = b.dataset.v; dibujarGraficos(); }); });
@@ -2450,15 +2579,118 @@ if (typeof module !== 'undefined') module.exports = Listado;
     });
     $('#gImp').addEventListener('click', function () {
       var hp = htmlGraficos(d, false);
+      var evo = evoCache && $('#evoSec .evo-svg') ? '<h2>Evolución de la dotación</h2>' + svgEvolucion(datosEvolucion(), false, 980).svg : '';
       var html = '<!DOCTYPE html><html><head><meta charset="utf-8"><style>' + cssImpresion(r.categorias.length > 4) + CSS_GRAF + '.graf-tabla td{white-space:nowrap}h2{font-size:11pt}</style></head><body>' +
         encabezadoImpresion(titulo, 'Generado: ' + Validaciones.textoFecha(HOY_ISO) + '<br><b>' + r.total + ' empleados</b> · ' + esc(Listado.titulo(estadoTabla))) +
-        hp.leyenda + hp.barras + '<h2>Detalle (% ' + (d.base === 'grupo' ? 'dentro de ' + grupoTxt : 'sobre el total') + ')</h2>' + hp.tabla + '</body></html>';
+        hp.leyenda + hp.barras + '<h2>Detalle (% ' + (d.base === 'grupo' ? 'dentro de ' + grupoTxt : 'sobre el total') + ')</h2>' + hp.tabla + evo.replace('<svg ', '<svg style="max-width:100%;height:auto" ') + '</body></html>';
       var f = $('#gFrame');
       if (!f) { f = document.createElement('iframe'); f.id = 'gFrame'; f.style.cssText = 'position:fixed;width:0;height:0;border:0;left:-9999px'; document.body.appendChild(f); }
       f.onload = function () { f.onload = null; f.contentWindow.focus(); f.contentWindow.print(); };
       f.srcdoc = html;
     });
+    if (r.total || D.empleados.length) dibujarEvolucion();
   }
+  // ---------- EVOLUCIÓN de la dotación (dentro de Gráficos): reconstruida desde el historial, con los filtros de la lista ----------
+  var evoCache = null;   // {marca, eventos}
+  var PERIODOS_EVO = [['30', 'Último mes'], ['90', '3 meses'], ['180', '6 meses'], ['365', '1 año'], ['todo', 'Todo']];
+  function antiguedad(iso) {
+    if (!iso || iso > HOY_ISO) return '';
+    var a = iso.split('-').map(Number), b = HOY_ISO.split('-').map(Number);
+    var m = (b[0] - a[0]) * 12 + (b[1] - a[1]) - (b[2] < a[2] ? 1 : 0);
+    if (m < 1) return 'Menos de 1 mes';
+    var y = Math.floor(m / 12), r = m % 12;
+    return (y ? y + (y === 1 ? ' año' : ' años') : '') + (y && r ? ' y ' : '') + (r ? r + (r === 1 ? ' mes' : ' meses') : '');
+  }
+  function filtroHistorico() {
+    var tipo = {}; D.categorias.forEach(function (c) { tipo[c.nombre] = c.tipo; });
+    var q = Padron.claveNombre(estadoTabla.q), txt = {};
+    if (q) D.empleados.forEach(function (e) { txt[e.id] = Padron.claveNombre(e.apellido_nombre) + ' ' + String(e.cuil).replace(/-/g, '') + ' ' + e.cuil + ' ' + e.id; });
+    return function (s) {
+      if (estadoTabla.obra === '__sin' ? s.obra : (estadoTabla.obra && s.obra !== estadoTabla.obra)) return false;
+      if (estadoTabla.cat === '__mensual' ? tipo[s.categoria] !== 'mensual' : (estadoTabla.cat && s.categoria !== estadoTabla.cat)) return false;
+      if (estadoTabla.cuad && s.cuadrilla !== estadoTabla.cuad) return false;
+      if (q && !q.split(' ').every(function (w) { return (txt[s.id] || '').indexOf(w) >= 0; })) return false;
+      return true;
+    };
+  }
+  function datosEvolucion() {
+    var por = estadoTabla.agrupar || 'cuadrilla', per = estadoTabla.evoPer || '90';
+    var ini = Evolucion.inicio(evoCache.eventos, HOY_ISO);
+    var desde = per === 'todo' ? ini : Evolucion.sumarDias(HOY_ISO, -Number(per));
+    var recortado = desde <= ini; if (recortado) desde = ini;
+    var dias = Math.round((Date.parse(HOY_ISO) - Date.parse(desde)) / 864e5);
+    var fs = Evolucion.fechas(desde, HOY_ISO, dias > 120 ? 7 : 1);
+    var s = Evolucion.serie(D.empleados, evoCache.eventos, fs, { por: por, filtro: filtroHistorico() });
+    return { por: por, per: per, ini: ini, recortado: recortado, s: s, g: Evolucion.grupos(s, por) };
+  }
+  function svgEvolucion(d, oscuro, W) {
+    var s = d.s, g = d.g, H = 250, ml = 34, mr = 14, mt = 12, mb = 26, pw = W - ml - mr, ph = H - mt - mb;
+    var max = 1; s.forEach(function (p) { g.nombres.forEach(function (n) { max = Math.max(max, g.valor(p, n)); }); });
+    var paso = Math.max(1, Math.ceil(max / 4)); max = paso * 4;
+    var x = function (i) { return ml + (s.length < 2 ? pw / 2 : i * pw / (s.length - 1)); };
+    var y = function (v) { return mt + ph - v / max * ph; };
+    var tinta = oscuro ? '#a6a6a6' : '#7a7a7a', lin = oscuro ? 'rgba(255,255,255,.10)' : 'rgba(33,33,33,.08)';
+    var o = '<svg class="evo-svg" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" font-family="inherit" font-size="11">';
+    for (var k = 0; k <= 4; k++) { var yy = y(k * paso);
+      o += '<line x1="' + ml + '" x2="' + (W - mr) + '" y1="' + yy + '" y2="' + yy + '" stroke="' + lin + '"/><text x="' + (ml - 6) + '" y="' + (yy + 4) + '" text-anchor="end" fill="' + tinta + '">' + k * paso + '</text>'; }
+    var cada = Math.max(1, Math.ceil(s.length / 6));
+    s.forEach(function (p, i) { if (i % cada === 0 || i === s.length - 1) {
+      if (i !== s.length - 1 && s.length - 1 - i < cada * 0.6) return;
+      o += '<text x="' + x(i) + '" y="' + (H - 8) + '" text-anchor="middle" fill="' + tinta + '">' + esc(Validaciones.textoFecha(p.fecha).replace(/\/\d{4}$/, '')) + '</text>'; } });
+    g.nombres.forEach(function (n, j) {
+      var col = PALETA_GRAF[oscuro ? 'oscuro' : 'claro'][j];
+      if (s.length < 2) { o += '<circle cx="' + x(0) + '" cy="' + y(g.valor(s[0], n)) + '" r="4" fill="' + col + '"/>'; return; }
+      o += '<polyline fill="none" stroke="' + col + '" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="' +
+        s.map(function (p, i) { return x(i).toFixed(1) + ',' + y(g.valor(p, n)).toFixed(1); }).join(' ') + '"/>';
+    });
+    o += '<line class="evo-cruz" x1="0" x2="0" y1="' + mt + '" y2="' + (mt + ph) + '" stroke="' + tinta + '" stroke-dasharray="3 3" visibility="hidden"/>' +
+      '<rect class="evo-zona" x="' + ml + '" y="' + mt + '" width="' + pw + '" height="' + ph + '" fill="transparent"/></svg>';
+    return { svg: o, x: x, ml: ml, pw: pw };
+  }
+  function dibujarEvolucion() {
+    var sec = $('#evoSec'); if (!sec) return;
+    var marcaAct = D.marca ? D.marca.t : 0;
+    if (!evoCache || evoCache.marca !== marcaAct) {
+      sec.innerHTML = '<h2>Evolución de la dotación</h2><div class="cargando">Reconstruyendo el historial…</div>';
+      api('evolucion').then(function (evs) { evoCache = { marca: marcaAct, eventos: evs }; dibujarEvolucion(); }).catch(function (e) { sec.innerHTML = ''; mostrarError(e); });
+      return;
+    }
+    var d = datosEvolucion(), s = d.s, g = d.g, oscuro = document.body.classList.contains('oscuro');
+    var primero = s[0], ultimo = s[s.length - 1], dif = ultimo.total - primero.total;
+    var W = Math.max(300, sec.clientWidth - 48);
+    var sv = svgEvolucion(d, oscuro, W);
+    var signo = function (v) { return v > 0 ? '+' + v : v < 0 ? '−' + Math.abs(v) : '='; };
+    sec.innerHTML = '<div class="herramientas" style="margin-bottom:8px"><h2 style="margin:0">Evolución de la dotación</h2><span style="flex:1"></span>' +
+      segmentado('evoPer', d.per, PERIODOS_EVO) + '<button class="btn" id="evoExcel">Exportar a Excel</button></div>' +
+      '<p class="sutil" style="margin-top:0">Activos por ' + (d.por === 'obra' ? 'obra' : 'cuadrilla') + ', día a día' + (s.length > 1 && Date.parse(s[1].fecha) - Date.parse(s[0].fecha) > 864e5 ? ' (un punto por semana)' : '') +
+        ', con los filtros de obra, categoría, cuadrilla y búsqueda. <b>Hoy ' + ultimo.total + '</b> · ' + signo(dif) + ' desde el ' + Validaciones.textoFecha(primero.fecha) + '.</p>' +
+      '<div class="graf-leyenda">' + g.nombres.map(function (n, j) {
+        var a = g.valor(ultimo, n), b = g.valor(primero, n);
+        return '<span><i style="background:' + PALETA_GRAF[oscuro ? 'oscuro' : 'claro'][j] + '"></i><b>' + esc(n) + '</b><em>' + a + (s.length > 1 ? ' (' + signo(a - b) + ')' : '') + '</em></span>'; }).join('') + '</div>' +
+      (ultimo.total || s.some(function (p) { return p.total; }) ? '<div class="evo-graf">' + sv.svg + '</div>' : '<p class="sutil">Ningún empleado coincide con los filtros en este período.</p>') +
+      '<p class="sutil" style="font-size:12.5px;margin-bottom:0">' + (d.recortado ? 'El registro empieza el ' + Validaciones.textoFecha(d.ini) + ', cuando se cargó el sistema: antes no hay fechas de bajas ni de cambios de obra, así que no se dibuja. ' : '') +
+        (s.length < 2 ? 'Por ahora hay un solo día de registro: la línea se va formando con los movimientos que se carguen.' : '') + '</p>';
+    $$('#evoPer button', sec).forEach(function (b) { b.addEventListener('click', function () { estadoTabla.evoPer = b.dataset.v; dibujarEvolucion(); }); });
+    $('#evoExcel').addEventListener('click', function () {
+      var enc = ['Fecha'].concat(g.nombres).concat(['Total']);
+      var filas = s.map(function (p) { return [Validaciones.textoFecha(p.fecha)].concat(g.nombres.map(function (n) { return g.valor(p, n); })).concat([p.total]); });
+      exportarExcel(this, 'Evolución por ' + d.por, enc, filas, 'Evolucion por ' + d.por + ' ' + HOY_ISO);
+    });
+    var zona = $('.evo-zona', sec), cruz = $('.evo-cruz', sec), tip = $('#gTip');
+    if (zona && tip) {
+      zona.addEventListener('mousemove', function (ev) {
+        var r = zona.getBoundingClientRect(), i = s.length < 2 ? 0 : Math.round((ev.clientX - r.left) / r.width * (s.length - 1));
+        i = Math.max(0, Math.min(s.length - 1, i));
+        var p = s[i], xx = sv.x(i);
+        cruz.setAttribute('x1', xx); cruz.setAttribute('x2', xx); cruz.setAttribute('visibility', 'visible');
+        tip.hidden = false;
+        tip.innerHTML = '<b>' + Validaciones.textoFecha(p.fecha) + '</b> · ' + p.total + ' activos<br>' + g.nombres.map(function (n) { return esc(n) + ': ' + g.valor(p, n); }).join('<br>');
+        tip.style.left = (ev.clientX + 14) + 'px'; tip.style.top = (ev.clientY + 14) + 'px';
+      });
+      zona.addEventListener('mouseleave', function () { tip.hidden = true; cruz.setAttribute('visibility', 'hidden'); });
+    }
+  }
+
   function aplicarVistaEmpleados() {
     var g = estadoTabla.vista === 'graficos';
     $('#listaEnv').hidden = g;
@@ -2475,6 +2707,7 @@ if (typeof module !== 'undefined') module.exports = Listado;
       if (estadoTabla.obra === '__sin' ? e.obra : (estadoTabla.obra && e.obra !== estadoTabla.obra)) return false;
       if (estadoTabla.cat === '__mensual' ? e.tipo_planilla !== 'mensual' : (estadoTabla.cat && e.categoria !== estadoTabla.cat)) return false;
       if (estadoTabla.cuad && e.cuadrilla !== estadoTabla.cuad) return false;
+      if (!Listado.filtroIngreso(estadoTabla.ing, e.fecha_ingreso_iso || '', HOY_ISO)) return false;
       if (q) { var txt = Padron.claveNombre(e.apellido_nombre) + ' ' + String(e.cuil).replace(/-/g, '') + ' ' + e.cuil + ' ' + e.id;
         return q.split(' ').every(function (w) { return txt.indexOf(w) >= 0; }); }
       return true;
@@ -2537,9 +2770,9 @@ if (typeof module !== 'undefined') module.exports = Listado;
         : '<button class="btn primario" id="fReinc">Reincorporar</button><button class="btn" id="fEditar">Editar datos</button>') +
       '<button class="btn" id="fImprimir">' + ICO.imprimir.replace('<svg', '<svg width="16" height="16"') + ' Imprimir ficha</button><button class="btn texto" data-cerrar>Cerrar</button></div></header>' +
       '<div class="cuerpo"><h3>Datos</h3><dl class="ficha">' +
-      dd('CUIL', e.cuil) + dd('Categoría', e.categoria ? e.categoria + (e.tipo_planilla === 'mensual' ? ' (planilla mensual)' : ' (planilla quincenal)') : '') +
+      dd('CUIL', e.cuil) + dd('DNI', EppHtml.dniDeCuil(e.cuil)) + dd('Categoría', e.categoria ? e.categoria + (e.tipo_planilla === 'mensual' ? ' (planilla mensual)' : ' (planilla quincenal)') : '') +
       dd('Cuadrilla', e.cuadrilla) + dd('Obra', e.obra || (e.estado === 'activo' ? 'Sin obra asignada' : '')) +
-      dd('Ingreso original', e.fecha_ingreso_original) + dd('Contratación vigente desde', e.estado === 'activo' ? e.fecha_ingreso : '') +
+      dd('Ingreso original', e.fecha_ingreso_original) + dd('Contratación vigente desde', e.estado === 'activo' ? e.fecha_ingreso : '') + dd('Antigüedad', e.estado === 'activo' ? antiguedad(e.fecha_ingreso_iso) : '') +
       dd('Fecha de nacimiento', e.fecha_nacimiento) + dd('Nacionalidad', e.nacionalidad) +
       dd('Talle de botín', e.talle_botin) + dd('Talle de camisa', e.talle_camisa) + dd('Talle de pantalón', e.talle_pantalon) + dd('Observaciones', e.observaciones) +
       '</dl><h3>Historial laboral</h3><div id="fHist" class="sutil">Cargando historial…</div>' +
@@ -2599,9 +2832,9 @@ if (typeof module !== 'undefined') module.exports = Listado;
       'h2{font-size:10.5pt;margin:16px 0 6px}.datos th{width:38%;font-weight:400;color:#555;border-bottom:1px solid #eee}.datos td{white-space:normal;font-weight:600}' +
       '.sd{color:#999;font-weight:300}.hist td{white-space:normal}.an td{color:#999;text-decoration:line-through}</style></head><body>' +
       encabezadoImpresion('Ficha de ' + e.apellido_nombre, 'N.º interno ' + e.id + '<br>' + (e.estado === 'activo' ? 'Activo' : 'Inactivo') + ' · impresa el ' + Validaciones.textoFecha(HOY_ISO)) +
-      '<h2>Datos</h2><table class="datos"><tbody>' + fila('CUIL', e.cuil) + fila('Categoría', e.categoria ? e.categoria + (e.tipo_planilla === 'mensual' ? ' (planilla mensual)' : ' (planilla quincenal)') : '') +
+      '<h2>Datos</h2><table class="datos"><tbody>' + fila('CUIL', e.cuil) + fila('DNI', EppHtml.dniDeCuil(e.cuil)) + fila('Categoría', e.categoria ? e.categoria + (e.tipo_planilla === 'mensual' ? ' (planilla mensual)' : ' (planilla quincenal)') : '') +
       fila('Cuadrilla', e.cuadrilla) + fila('Obra', e.obra || (e.estado === 'activo' ? 'Sin obra asignada' : '')) + fila('Ingreso original', e.fecha_ingreso_original) +
-      fila('Contratación vigente desde', e.estado === 'activo' ? e.fecha_ingreso : '') + fila('Fecha de nacimiento', e.fecha_nacimiento) + fila('Nacionalidad', e.nacionalidad) +
+      fila('Contratación vigente desde', e.estado === 'activo' ? e.fecha_ingreso : '') + fila('Antigüedad', e.estado === 'activo' ? antiguedad(e.fecha_ingreso_iso) : '') + fila('Fecha de nacimiento', e.fecha_nacimiento) + fila('Nacionalidad', e.nacionalidad) +
       fila('Talle de botín', e.talle_botin) + fila('Talle de camisa', e.talle_camisa) + fila('Talle de pantalón', e.talle_pantalon) + fila('Observaciones', e.observaciones) + '</tbody></table>' +
       '<h2>Historial laboral</h2>' + (hist.length ? '<table class="hist"><thead><tr><th style="width:24%">Fecha</th><th>Movimiento</th><th style="width:26%">Registrado por</th></tr></thead><tbody>' + hist.map(function (h) {
         return '<tr><td>' + (h.fecha_conocida ? Validaciones.textoFecha(h.fecha) : 'Fecha desconocida') + '</td><td>' + esc(textoEvento(h)) + (h.detalle && h.tipo !== 'migracion' ? '<br><span class="sd">' + esc(h.detalle) + '</span>' : '') + '</td>' +
