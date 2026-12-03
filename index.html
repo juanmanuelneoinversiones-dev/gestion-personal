@@ -2500,7 +2500,7 @@ if (typeof module !== 'undefined') module.exports = Listado;
     '.g-tarjeta .g-fila{grid-template-columns:minmax(90px,150px) 1fr 66px;padding:3px 0;font-size:12px}' +
     '.g-chip{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;background:rgba(127,127,127,.15);white-space:nowrap}' +
     '.g-chip.sube{background:rgba(255,85,39,.16)}' +
-    '.g-spark{display:block;width:100%;height:46px;margin-top:8px}.g-pie{font-size:12px;color:var(--negro-60,#7a7a7a);margin-top:4px}' +
+    '.g-llena.gris{background:rgba(127,127,127,.45)}.g-tarjeta .g-compara{grid-template-columns:44px 1fr 34px}' +
     '.g-detalle summary{cursor:pointer;font-weight:600;font-size:14px}.g-detalle[open] summary{margin-bottom:12px}' +
     '.evo-svg{display:block}.evo-cab{display:flex;align-items:flex-end;gap:16px;flex-wrap:wrap;margin:4px 0 6px}' +
     '.graf-tabla td.n,.graf-tabla th.n{text-align:right}.graf-tabla td small{color:var(--negro-60,#7a7a7a);margin-left:4px}.graf-tabla tr.tot td{font-weight:700}' +
@@ -2672,6 +2672,7 @@ if (typeof module !== 'undefined') module.exports = Listado;
     else {
       var pts = escalon(s.map(function (p, i) { return x(i); }), s.map(function (p) { return y(p.total); }));
       o += '<polyline fill="none" stroke="#FF5527" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" points="' + pts + '"/>' +
+        s.map(function (p, i) { return i && p.total !== s[i - 1].total ? '<circle cx="' + x(i).toFixed(1) + '" cy="' + y(p.total).toFixed(1) + '" r="3.5" fill="#FF5527"/>' : ''; }).join('') +
         '<circle cx="' + x(s.length - 1) + '" cy="' + y(s[s.length - 1].total) + '" r="4" fill="#FF5527"/>';
     }
     o += '<line class="evo-cruz" x1="0" x2="0" y1="' + mt + '" y2="' + (mt + ph) + '" stroke="' + tinta + '" stroke-dasharray="3 3" visibility="hidden"/>' +
@@ -2679,28 +2680,21 @@ if (typeof module !== 'undefined') module.exports = Listado;
       '<rect class="evo-zona" x="' + ml + '" y="' + mt + '" width="' + pw + '" height="' + ph + '" fill="transparent"/></svg>';
     return { svg: o, x: x, y: y };
   }
-  // Mini-línea de un grupo: escala propia ajustada (se lee la tendencia; los números exactos están debajo).
-  function sparkEvo(vals) {
-    var W = 200, H = 44, v = vals.length < 2 ? [vals[0], vals[0]] : vals, rg = rangoEvo(v);
-    var xs = v.map(function (n, i) { return i * W / (v.length - 1); });
-    var ys = v.map(function (n) { return 4 + (H - 8) * (1 - (n - rg.lo) / (rg.hi - rg.lo)); });
-    var cambia = v.some(function (n) { return n !== v[0]; });
-    return '<svg class="g-spark" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none">' +
-      '<line x1="0" x2="' + W + '" y1="' + ys[0].toFixed(1) + '" y2="' + ys[0].toFixed(1) + '" stroke="currentColor" stroke-opacity=".25" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"/>' +
-      '<polyline fill="none" stroke="' + (cambia ? '#FF5527' : 'currentColor') + '" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round" points="' + escalon(xs, ys) + '"/></svg>';
-  }
   function htmlMinis(d) {
-    var s = d.s, g = d.g, a = s[0], b = s[s.length - 1];
+    var s = d.s, g = d.g, a = s[0], b = s[s.length - 1], hayAntes = s.length > 1;
     var nombres = g.nombres.slice().sort(function (x, y) {
       var sx = /^Sin /.test(x), sy = /^Sin /.test(y);
       return (sx - sy) || (g.valor(b, y) - g.valor(b, x)) || x.localeCompare(y, 'es');
     });
+    var max = 1; nombres.forEach(function (n) { max = Math.max(max, g.valor(a, n), g.valor(b, n)); });
+    var barra = function (txt, n, gris) {
+      return '<div class="g-fila g-compara"><div class="g-nom">' + txt + '</div><div class="g-pista"><div class="g-llena' + (gris ? ' gris' : '') + '" style="width:' + (n / max * 100).toFixed(1) + '%"></div></div><div class="g-num"><b>' + n + '</b></div></div>';
+    };
     return '<div class="g-tarjetas">' + nombres.map(function (n) {
       var hoy = g.valor(b, n), antes = g.valor(a, n), dif = hoy - antes;
-      return '<article class="g-tarjeta"><header><h3 title="' + esc(n) + '">' + esc(n) + '</h3><span class="g-tot">' + hoy + '</span></header>' +
-        (s.length > 1 ? '<span class="g-chip' + (dif > 0 ? ' sube' : '') + '">' + signoEvo(dif) + '</span>' : '') +
-        sparkEvo(s.map(function (p) { return g.valor(p, n); })) +
-        '<div class="g-pie">' + (s.length > 1 ? 'El ' + Validaciones.textoFecha(a.fecha) + ' eran ' + antes + ' (línea punteada); hoy ' + hoy + '.' : 'Hoy: ' + hoy) + '</div></article>';
+      return '<article class="g-tarjeta"><header><h3 title="' + esc(n) + '">' + esc(n) + '</h3>' +
+        (hayAntes ? '<span class="g-chip' + (dif > 0 ? ' sube' : '') + '">' + signoEvo(dif) + '</span>' : '') + '</header>' +
+        (hayAntes ? barra(esc(Validaciones.textoFecha(a.fecha).replace(/\/\d{4}$/, '')), antes, true) : '') + barra('Hoy', hoy, false) + '</article>';
     }).join('') + '</div>';
   }
   function dibujarEvolucion() {
@@ -2719,7 +2713,7 @@ if (typeof module !== 'undefined') module.exports = Listado;
       '<p class="sutil" style="margin-top:0">Cuántos activos hubo cada día' + (s.length > 1 && Date.parse(s[1].fecha) - Date.parse(s[0].fecha) > 864e5 ? ' (un punto por semana)' : '') +
         ', con los filtros de obra, categoría, cuadrilla y búsqueda. Pasá el mouse sobre la línea para ver un día.</p>' +
       (hay ? textoEvolucion(d) + '<div class="evo-graf" id="evoGraf"></div>' +
-        '<h3 style="margin:18px 0 10px;font-size:14px">Por ' + porTxt + '</h3>' + htmlMinis(d)
+        '<h3 style="margin:18px 0 4px;font-size:14px">Por ' + porTxt + '</h3><p class="sutil" style="margin:0 0 10px;font-size:13px">Cuántos había al principio del período (gris) y cuántos hay hoy (naranja). Para ver un día en particular, pasá el mouse sobre la línea de arriba.</p>' + htmlMinis(d)
         : '<p class="sutil">Ningún empleado coincide con los filtros en este período.</p>') +
       '<p class="sutil" style="font-size:12.5px;margin-bottom:0;margin-top:12px">' + (d.recortado ? 'El registro empieza el ' + Validaciones.textoFecha(d.ini) + ', cuando se cargó el sistema: antes no hay fechas de bajas ni de cambios de obra, así que no se dibuja. ' : '') +
         (s.length < 2 ? 'Por ahora hay un solo día de registro: las líneas se van formando con los movimientos que se carguen.' : '') + '</p>';
