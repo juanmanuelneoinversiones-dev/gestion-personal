@@ -503,6 +503,12 @@ body.sin-sesion .contenido { grid-column: 1 / 3; }
 /* Tablas anchas dentro de una tarjeta (p. ej. fechas desde el cuadro del contador) */
 .tabla-scroll { overflow-x: auto; }
 
+/* Planillas: elegir entre Ingreso y salida y EPP */
+.tipo-planilla { display: inline-flex; gap: 4px; padding: 4px; margin-bottom: 18px; border-radius: 999px; background: var(--vidrio); border: 1px solid var(--borde-vidrio); box-shadow: var(--sombra); }
+.tipo-planilla button { border: 0; background: transparent; color: var(--negro-60); font: inherit; font-size: 14px; font-weight: 600; padding: 8px 18px; border-radius: 999px; cursor: pointer; }
+.tipo-planilla button:hover { color: var(--negro); }
+.tipo-planilla button.elegido { background: var(--negro); color: #fff; }
+
 </style>
 <script>
 // Generado por herramientas/construir.js: no editar.
@@ -532,7 +538,7 @@ var URL_SISTEMA = "https://script.google.com/macros/s/AKfycbwQGVH4S_gJ20OvtMFMCy
     <a href="#inicio" data-p="inicio" data-corto="Inicio" title="Inicio"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span class="txt">Inicio</span></a>
     <a href="#empleados" data-p="empleados" data-corto="Empleados" title="Empleados"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M17 11a3 3 0 1 0 0-6M22 21a6 6 0 0 0-4-5.6"/></svg><span class="txt">Empleados</span></a>
     <a href="#obras" data-p="obras" data-corto="Obras" title="Obras"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18M5 21V8l7-5 7 5v13M9 21v-6h6v6"/></svg><span class="txt">Obras</span></a>
-    <a href="#planillas" data-p="planillas" data-corto="Planillas" title="Planillas de ingreso y salida"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9V3h12v6M6 18H4a1 1 0 0 1-1-1v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6a1 1 0 0 1-1 1h-2"/><path d="M6 14h12v7H6z"/></svg><span class="txt">Planillas de ingreso y salida</span></a>
+    <a href="#planillas" data-p="planillas" data-corto="Planillas" title="Planillas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9V3h12v6M6 18H4a1 1 0 0 1-1-1v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6a1 1 0 0 1-1 1h-2"/><path d="M6 14h12v7H6z"/></svg><span class="txt">Planillas</span></a>
     <a href="#pedidos" data-p="pedidos" data-corto="Ropa" title="Pedidos de ropa"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3L3 6l2 5 2-1v11h10V10l2 1 2-5-5-3a4 4 0 0 1-8 0z"/></svg><span class="txt">Pedidos de ropa</span></a>
     <a href="#historial" data-p="historial" data-corto="Historial" title="Historial de emisiones"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 3"/></svg><span class="txt">Historial de emisiones</span></a>
     <div class="sep"></div>
@@ -2555,22 +2561,31 @@ if (typeof module !== 'undefined') module.exports = Listado;
   };
 
   // ---------- PLANILLAS (asistente) ----------
-  var asis = { paso: 1, periodo: Object.assign({}, periodoActual), modo: 'todas', obras: {}, empleado: '', copias: 1 };
+  var asis = { tipo: 'ingreso', paso: 1, periodo: Object.assign({}, periodoActual), modo: 'todas', obras: {}, empleado: '', copias: 1 };
   pantallas.planillas = function (c) {
     var params = new URLSearchParams((location.hash.split('?')[1]) || '');
     if (params.has('periodo')) {
       var k = params.get('periodo').split('-').map(Number);
+      asis.tipo = 'ingreso';
       asis.periodo = { anio: k[0], mes: k[1], quincena: k[2] }; asis.paso = 3; asis.est = null;
       if (params.has('empleado')) { asis.modo = 'individual'; asis.empleado = Number(params.get('empleado')); } else asis.modo = 'todas';
       history.replaceState(null, '', '#planillas');
     }
-    var titulos = ['Período', 'Qué imprimir', 'Verificar', 'Vista previa'];
-    c.innerHTML = '<div class="encabezado"><div><h1>Planillas de ingreso y salida</h1><p class="sutil">Una hoja A4 por empleado. Numeración alfabética global del período.</p></div><a class="btn" href="#epp">Planillas EPP →</a></div>' +
+    var epp = asis.tipo === 'epp';
+    var st = epp ? eppA : asis;
+    var titulos = epp ? ['Qué imprimir', 'Verificar', 'Vista previa'] : ['Período', 'Qué imprimir', 'Verificar', 'Vista previa'];
+    c.innerHTML = '<div class="encabezado"><div><h1>Planillas</h1><p class="sutil">' + (epp
+        ? 'Entrega de ropa de trabajo y elementos de protección personal (Res. 299/11, Anexo I). Una hoja A4 horizontal por empleado, con empresa, nombre, DNI y puesto; la tabla queda en blanco.'
+        : 'Ingreso y salida: una hoja A4 por empleado. Numeración alfabética global del período.') + '</p></div></div>' +
+      '<div class="tipo-planilla" role="tablist">' + [['ingreso', 'Ingreso y salida'], ['epp', 'EPP']].map(function (t) {
+        return '<button role="tab" data-tipo="' + t[0] + '" aria-selected="' + ((asis.tipo || 'ingreso') === t[0]) + '"' + ((asis.tipo || 'ingreso') === t[0] ? ' class="elegido"' : '') + '>' + t[1] + '</button>'; }).join('') + '</div>' +
       '<div class="pasos">' + titulos.map(function (t, i) { var n = i + 1;
-        return '<button class="paso' + (n === asis.paso ? ' actual' : n < asis.paso ? ' hecho' : '') + '" data-paso="' + n + '"><span class="n">' + (n < asis.paso ? '✓' : n) + '</span>' + t + '</button>'; }).join('') + '</div>' +
+        return '<button class="paso' + (n === st.paso ? ' actual' : n < st.paso ? ' hecho' : '') + '" data-paso="' + n + '"><span class="n">' + (n < st.paso ? '✓' : n) + '</span>' + t + '</button>'; }).join('') + '</div>' +
       '<div id="pasoCuerpo" class="paso-cuerpo"></div>';
-    $$('.paso', c).forEach(function (b) { b.addEventListener('click', function () { if (Number(b.dataset.paso) <= asis.paso) { asis.paso = Number(b.dataset.paso); pantallas.planillas(c); } }); });
-    ({ 1: paso1, 2: paso2, 3: paso3, 4: paso4 })[asis.paso]($('#pasoCuerpo'), function (n) { asis.paso = n; pantallas.planillas(c); });
+    $$('[data-tipo]', c).forEach(function (b) { b.addEventListener('click', function () { asis.tipo = b.dataset.tipo; pantallas.planillas(c); }); });
+    $$('.paso', c).forEach(function (b) { b.addEventListener('click', function () { if (Number(b.dataset.paso) <= st.paso) { st.paso = Number(b.dataset.paso); pantallas.planillas(c); } }); });
+    var pasos = epp ? { 1: eppPaso1, 2: eppPaso2, 3: eppPaso3 } : { 1: paso1, 2: paso2, 3: paso3, 4: paso4 };
+    pasos[st.paso]($('#pasoCuerpo'), function (n) { st.paso = n; pantallas.planillas(c); });
   };
   function navPasos(atras, siguiente, textoSig) {
     return '<div class="navegacion-pasos">' + (atras ? '<button class="btn" id="pAtras">← Atrás</button>' : '<span></span>') +
@@ -2760,23 +2775,81 @@ if (typeof module !== 'undefined') module.exports = Listado;
     $('#lFrame').srcdoc = html;
   }
 
-  // ---------- PLANILLAS EPP (Res. 299/11, Anexo I) ----------
-  pantallas.epp = function (c) {
-    $$('#nav a').forEach(function (a) { a.classList.toggle('activo', a.dataset.p === 'planillas'); });
-    var emps = D.empleados.filter(function (e) { return e.estado === 'activo'; }).sort(porNombre);
-    var falta = ['direccion', 'localidad', 'codigo_postal', 'provincia'].some(function (k) { return !D.config[k]; });
-    c.innerHTML = '<div class="encabezado"><div><h1>Planillas EPP</h1><p class="sutil">Entrega de ropa de trabajo y elementos de protección personal (Res. 299/11, Anexo I). Una hoja A4 horizontal por empleado activo, en orden alfabético, con empresa, nombre, DNI y puesto; la tabla queda en blanco.</p></div>' +
-      '<div style="display:flex;gap:10px;flex-wrap:wrap"><a class="btn" href="#planillas">← Planillas de ingreso y salida</a><button class="btn" id="eppPdf">Guardar como PDF</button>' +
-      '<button class="btn primario" id="eppImp">' + ICO.imprimir.replace('<svg', '<svg width="16" height="16"') + ' Imprimir</button></div></div>' +
-      (falta ? '<section class="tarjeta" style="margin-bottom:16px"><p>Faltan datos de la empresa para el encabezado (dirección, localidad, código postal o provincia).' +
-        (esAdmin() ? ' <a href="#configuracion">Completalos en Configuración → Empresa</a>.' : ' Pedile a un administrador que los complete en Configuración.') + '</p></section>' : '') +
-      '<div class="sutil" style="margin-bottom:8px">' + emps.length + (emps.length === 1 ? ' empleado activo' : ' empleados activos') + ' · ' + emps.length + (emps.length === 1 ? ' hoja' : ' hojas') + ' · DNI tomado del CUIL</div>' +
-      '<iframe id="eppFrame" class="vista-previa" style="height:62vh;background:#fff" title="Vista previa de las planillas EPP"></iframe>';
-    $('#eppFrame').srcdoc = EppHtml.documento({ config: D.config, empleados: emps, titulo: 'Planillas EPP ' + HOY_ISO });
-    function imprimir() { var w = $('#eppFrame').contentWindow; w.focus(); w.print(); }
-    $('#eppImp').addEventListener('click', imprimir);
-    $('#eppPdf').addEventListener('click', imprimir);
-  };
+  // ---------- PLANILLAS EPP (Res. 299/11, Anexo I): mismo asistente que las de ingreso y salida, sin período ni numeración ----------
+  var eppA = { paso: 1, modo: 'todas', obras: {}, empleado: '', copias: 1 };
+  pantallas.epp = function (c) { asis.tipo = 'epp'; history.replaceState(null, '', '#planillas'); pantallas.planillas(c); };   // enlaces viejos
+  var MODOS_EPP = [
+    ['todas', 'Todos los activos', 'Todas las obras, jornaleros y serenos'],
+    ['obras', 'Una o varias obras', 'Elegí las obras a imprimir'],
+    ['serenos', 'Solo serenos', 'Categorías de planilla mensual'],
+    ['individual', 'Un empleado', 'Reimpresión o alta puntual'],
+    ['blanco', 'Planillas en blanco', 'Solo con los datos de la empresa']
+  ];
+  /** Empleados que salen con la selección actual, en orden alfabético. En blanco: una entrada vacía por copia. */
+  function eppSeleccionados() {
+    var m = eppA.modo;
+    if (m === 'blanco') { var b = []; for (var i = 0; i < eppA.copias; i++) b.push(null); return b; }
+    return activos().filter(function (e) {
+      if (m === 'obras') return !!eppA.obras[e.obra];
+      if (m === 'serenos') return e.tipo_planilla === 'mensual';
+      if (m === 'individual') return e.id === eppA.empleado;
+      return true;
+    }).sort(porNombre);
+  }
+  function eppFaltaEmpresa() { return ['razon_social', 'cuit', 'direccion', 'localidad', 'codigo_postal', 'provincia'].filter(function (k) { return !D.config[k]; }).length > 0; }
+  function eppPaso1(cu, ir) {
+    cu.innerHTML = '<section class="tarjeta"><h2>¿Qué querés imprimir?</h2><div class="opciones">' +
+      MODOS_EPP.map(function (m) { return '<div class="opcion' + (eppA.modo === m[0] ? ' elegida' : '') + '" data-m="' + m[0] + '" tabindex="0"><b>' + m[1] + '</b><span>' + m[2] + '</span></div>'; }).join('') +
+      '</div><div id="detalleModo"></div></section>' + navPasos(false, true);
+    $$('.opcion', cu).forEach(function (o) { o.addEventListener('click', function () { eppA.modo = o.dataset.m; ir(1); }); });
+    var det = $('#detalleModo');
+    if (eppA.modo === 'obras') {
+      det.innerHTML = '<div class="lista-chk">' + obrasActivas().map(function (o) {
+        return '<label><input type="checkbox" data-o="' + esc(o.nombre) + '"' + (eppA.obras[o.nombre] ? ' checked' : '') + '> ' + esc(o.nombre) + ' <span class="sutil">(' + cuentaPorObra(o.nombre) + ')</span></label>'; }).join('') + '</div>';
+      $$('[data-o]', det).forEach(function (k) { k.addEventListener('change', function () { if (k.checked) eppA.obras[k.dataset.o] = 1; else delete eppA.obras[k.dataset.o]; }); });
+    } else if (eppA.modo === 'individual') {
+      det.innerHTML = '<div class="form" style="margin-top:14px"><label class="ancho">Empleado<select id="pEmp">' +
+        '<option value="">— Elegir —</option>' + activos().sort(porNombre).map(function (e) {
+          return '<option value="' + e.id + '"' + (e.id === eppA.empleado ? ' selected' : '') + '>' + esc(e.apellido_nombre) + '</option>'; }).join('') + '</select></label></div>';
+      $('#pEmp').addEventListener('change', function (e) { eppA.empleado = e.target.value ? Number(e.target.value) : ''; });
+    } else if (eppA.modo === 'blanco') {
+      det.innerHTML = '<div class="form" style="margin-top:14px"><label>Cantidad de copias<input type="number" id="pCop" min="1" max="200" value="' + eppA.copias + '"></label></div>';
+      $('#pCop').addEventListener('input', function (e) { eppA.copias = Math.max(1, Number(e.target.value) || 1); });
+    } else if (eppA.modo === 'todas') {
+      det.innerHTML = '<p class="sutil" style="margin-top:14px">Todos los empleados activos, con o sin obra, en orden alfabético.</p>';
+    }
+    $('#pSig').addEventListener('click', function () { ir(2); });
+  }
+  function eppPaso2(cu, ir) {
+    var it = eppSeleccionados(), blanco = eppA.modo === 'blanco';
+    var sinCuil = blanco ? [] : it.filter(function (e) { return !EppHtml.dniDeCuil(e.cuil); });
+    var sinCat = blanco ? [] : it.filter(function (e) { return !e.categoria; });
+    cu.innerHTML = '<section class="tarjeta"><div class="resumen">' +
+      '<div><div class="valor num">' + (blanco ? '—' : it.length) + '</div><div class="etiqueta">empleados seleccionados</div></div>' +
+      '<div><div class="valor num">' + it.length + '</div><div class="etiqueta">hojas A4</div></div></div>' +
+      '<div class="avisos">' +
+      (eppFaltaEmpresa() ? '<div class="aviso"><span>⚠</span><span><b>Faltan datos de la empresa</b> (dirección, localidad, código postal, provincia, razón social o CUIT): salen en blanco. ' +
+        (esAdmin() ? '<a href="#configuracion">Completalos en Configuración → Empresa</a>.' : 'Pedile a un administrador que los complete en Configuración.') + '</span></div>' : '') +
+      (sinCuil.length ? '<div class="aviso"><span>⚠</span><span><b>' + sinCuil.length + ' sin CUIL válido:</b> el DNI sale en blanco (' + sinCuil.map(function (e) { return esc(e.apellido_nombre); }).join(', ') + ').</span></div>' : '') +
+      (sinCat.length ? '<div class="aviso"><span>⚠</span><span><b>' + sinCat.length + ' sin categoría:</b> el puesto sale en blanco.</span></div>' : '') +
+      '</div></section>' +
+      (blanco ? '' : '<div class="tabla-env" style="margin-top:16px;max-height:52vh"><table class="datos"><thead><tr><th>Apellido y nombre</th><th>DNI</th><th>Puesto (categoría)</th><th>Obra</th></tr></thead><tbody>' +
+        it.map(function (e) { return '<tr><td>' + esc(e.apellido_nombre) + '</td><td class="num">' + esc(EppHtml.dniDeCuil(e.cuil)) + '</td><td>' + esc(e.categoria) + '</td><td>' + esc(e.obra || 'Sin obra') + '</td></tr>'; }).join('') +
+        '</tbody></table></div>') + navPasos(true, it.length > 0, 'Ver vista previa →');
+    $('#pAtras').addEventListener('click', function () { ir(1); });
+    var s = $('#pSig'); if (s) s.addEventListener('click', function () { ir(3); });
+  }
+  function eppPaso3(cu, ir) {
+    var it = eppSeleccionados(), n = it.length;
+    cu.innerHTML = '<div class="herramientas"><span><b>' + n + (n === 1 ? ' hoja' : ' hojas') + ' A4 horizontal</b> · planillas EPP</span><span style="flex:1"></span>' +
+      '<button class="btn" id="pPdf">Guardar como PDF</button><button class="btn primario grande" id="pImp">' + ICO.imprimir.replace('<svg', '<svg width="18" height="18"') + ' Imprimir ' + n + (n === 1 ? ' hoja' : ' hojas') + '</button></div>' +
+      '<iframe class="vista-previa" id="vp" title="Vista previa de las planillas EPP"></iframe>' + navPasos(true, false);
+    $('#vp').srcdoc = EppHtml.documento({ config: D.config, empleados: it, titulo: 'Planillas EPP ' + HOY_ISO });
+    $('#pAtras').addEventListener('click', function () { ir(2); });
+    function imprimir() { var w = $('#vp').contentWindow; w.focus(); w.print(); }
+    $('#pImp').addEventListener('click', imprimir);
+    $('#pPdf').addEventListener('click', imprimir);
+  }
 
   // ---------- HISTORIAL DE EMISIONES ----------
   pantallas.historial = function (c) {
