@@ -2715,7 +2715,7 @@ if (typeof module !== 'undefined') module.exports = Listado;
       '<section class="tarjeta"><h2>Actividad</h2><p class="sutil">Últimos cambios registrados: quién hizo cada uno y cuándo.</p><button class="btn" id="cfActividad">Ver actividad</button></section>' : '') +
       (admin ? '<section class="tarjeta"><h2>Importar desde Excel</h2><p class="sutil">Migración inicial desde "Lista Empleados Activos INV.xlsx", con revisión antes de confirmar. Solo sobre una base vacía.</p>' +
       (D.empleados.length ? '<p class="sutil">Ya hay ' + D.empleados.length + ' empleados cargados.</p>' : '<a class="btn primario" href="#migracion">Abrir asistente de migración</a>') + '</section>' : '') +
-      (admin && D.empleados.length ? '<section class="tarjeta"><h2>Fechas de ingreso</h2><p class="sutil">Completá la contratación vigente de cada empleado con el cuadro de novedades del contador (cruce por CUIL, con revisión antes de guardar).</p>' +
+      (admin && D.empleados.length ? '<section class="tarjeta"><h2>Fechas de ingreso</h2><p class="sutil">Completá las fechas de ingreso con el cuadro de novedades del contador (cruce por CUIL).</p>' +
         '<a class="btn primario" href="#fechas-cuadro">Cargar cuadro del contador</a></section>' : '') +
       (admin && D.empleados.length && !D.pedidos_ropa ? '<section class="tarjeta"><h2>Importar ropa</h2><p class="sutil">Talles y pedidos de 2026 desde una copia de "Pedido de Ropa.xlsm". Se hace una sola vez, antes de cargar pedidos.</p>' +
         '<a class="btn primario" href="#migracion-ropa">Abrir asistente de ropa</a></section>' : '') +
@@ -2811,7 +2811,7 @@ if (typeof module !== 'undefined') module.exports = Listado;
     pedidos_ropa: 'Pedido de ropa', usuarios: 'Usuario', copias: 'Copias', migracion: 'Importación de la lista', migracion_ropa: 'Importación de ropa' };
   var NOMBRES_ACCION = { alta: 'alta', edicion: 'edición', baja: 'baja', reincorporacion: 'reincorporación', cambio_obra: 'cambio de obra', cambio_categoria: 'cambio de categoría',
     renombrar: 'cambio de nombre', archivar: 'archivada', reactivar: 'reactivada', congelar: 'impresión (padrón fijado)', complemento: 'impresión (altas agregadas)',
-    anular: 'anulado', talle: 'talle actualizado', importacion: 'importación', copia_manual: 'copia manual', restauracion: 'restauración', cambio_pin: 'cambio de contraseña', bloqueo: 'bloqueado por intentos fallidos', fechas_cuadro: 'fecha de ingreso desde el cuadro del contador' };
+    anular: 'anulado', talle: 'talle actualizado', importacion: 'importación', copia_manual: 'copia manual', restauracion: 'restauración', cambio_pin: 'cambio de contraseña', bloqueo: 'bloqueado por intentos fallidos', fechas_cuadro: 'fecha de ingreso desde el cuadro del contador', evento_cuadro: 'reingreso desde el cuadro del contador' };
   function dialogoActividad() {
     abrirDialogo('<h2>Actividad</h2><p class="sutil">Los últimos 200 cambios, del más reciente al más viejo.</p><div id="acLista" class="sutil">Cargando…</div>' +
       '<div class="pie-dialogo"><button class="btn" data-cerrar>Cerrar</button></div>');
@@ -3420,10 +3420,10 @@ if (typeof module !== 'undefined') module.exports = Listado;
   }
 
   // ---------- Fechas de ingreso desde el cuadro del contador ----------
-  var fcq = { hojas: null, hoja: 0, archivo: '', original: false, analisis: null, terminado: null };
+  var fcq = { hojas: null, hoja: 0, archivo: '', analisis: null, terminado: null };
   pantallas['fechas-cuadro'] = function (c) {
     $$('#nav a').forEach(function (a) { a.classList.toggle('activo', a.dataset.p === 'configuracion'); });
-    c.innerHTML = '<div class="encabezado"><div><h1>Fechas de ingreso desde el cuadro del contador</h1><p class="sutil">Se cruza por CUIL. La «FECHA DE INGRESO» del cuadro pasa a «Contratación vigente desde». El archivo no se modifica y nada se guarda hasta que confirmes.</p></div></div><div id="fcqCuerpo"></div>';
+    c.innerHTML = '<div class="encabezado"><div><h1>Fechas de ingreso desde el cuadro del contador</h1><p class="sutil">A quien no tiene fecha de ingreso se le pone la del cuadro; a quien tiene una anterior se le agrega un evento de reingreso en el historial.</p></div></div><div id="fcqCuerpo"></div>';
     dibujarFechasCuadro();
   };
   function leerCuadro(archivo) {
@@ -3440,16 +3440,14 @@ if (typeof module !== 'undefined') module.exports = Listado;
   }
   function analizarCuadro() {
     $('#fcqCuerpo').innerHTML = '<div class="cargando">Cruzando con los empleados…</div>';
-    api('fechasCuadroAnalizar', fcq.hojas[fcq.hoja].grilla, { original: fcq.original }).then(function (a) { fcq.analisis = a; dibujarFechasCuadro(); })
+    api('fechasCuadroAnalizar', fcq.hojas[fcq.hoja].grilla).then(function (a) { fcq.analisis = a; dibujarFechasCuadro(); })
       .catch(function (e) { mostrarError(e); });
   }
   function dibujarFechasCuadro() {
     var cuerpo = $('#fcqCuerpo'); if (!cuerpo) return;
     if (fcq.terminado) {
       var t = fcq.terminado;
-      cuerpo.innerHTML = '<section class="tarjeta"><h2>Fechas actualizadas</h2><div class="resumen"><div><div class="valor num">' + t.cambios + '</div><div class="etiqueta">empleados actualizados</div></div>' +
-        (t.originales ? '<div><div class="valor num">' + t.originales + '</div><div class="etiqueta">con ingreso original completado</div></div>' : '') + '</div>' +
-        '<p class="sutil">' + (t.cambios ? 'Antes de guardar se hizo una copia de seguridad. Cada cambio quedó en el historial del empleado y en la actividad.' : 'No había nada para cambiar.') + '</p>' +
+      cuerpo.innerHTML = '<section class="tarjeta"><h2>Listo</h2><p>' + t.completadas + ' fechas de ingreso completadas y ' + t.eventos + ' eventos de reingreso agregados.</p>' +
         '<div style="display:flex;gap:10px;flex-wrap:wrap"><a class="btn primario" href="#empleados">Ver empleados</a><button class="btn" id="fcqOtro">Cargar otro cuadro</button></div></section>';
       $('#fcqOtro').addEventListener('click', function () { fcq.hojas = null; fcq.analisis = null; fcq.terminado = null; dibujarFechasCuadro(); });
       return;
@@ -3461,49 +3459,32 @@ if (typeof module !== 'undefined') module.exports = Listado;
       return;
     }
     var a = fcq.analisis; if (!a) return;
-    var otro = '<button class="btn texto" id="fcqOtroArch">Elegir otro archivo</button>';
     var selHoja = fcq.hojas.length > 1 ? ' <select id="fcqHoja">' + fcq.hojas.map(function (h, i) { return '<option value="' + i + '"' + (i === fcq.hoja ? ' selected' : '') + '>' + esc(h.nombre) + '</option>'; }).join('') + '</select>' : '';
-    var cab = '<section class="tarjeta" style="margin-bottom:16px"><div class="herramientas" style="margin-bottom:6px"><span>Archivo: <b>' + esc(fcq.archivo) + '</b>' + selHoja + '</span><span style="flex:1"></span>' + otro + '</div>';
+    var cab = '<section class="tarjeta" style="margin-bottom:16px"><div class="herramientas" style="margin-bottom:6px"><span>Archivo: <b>' + esc(fcq.archivo) + '</b>' + selHoja + '</span><span style="flex:1"></span><button class="btn texto" id="fcqOtroArch">Elegir otro archivo</button></div>';
+    var hay = a.valido && (a.completar.length || a.eventos.length);
     if (!a.valido) {
       cuerpo.innerHTML = cab + '<p>' + esc(a.mensaje) + '</p></section>';
     } else {
       var nom = function (x) { var e = x.empleado_id ? empleado(x.empleado_id) : null; return esc(e ? e.apellido_nombre : x.nombre || 'Sin nombre'); };
-      var f = function (iso) { return iso ? esc(Validaciones.textoFecha(iso)) : '<span class="sutil">desconocida</span>'; };
-      var desconocidas = a.cambios.filter(function (x) { return !x.original; }).length;
-      var lista = function (titulo, xs, texto, abierto) {
-        return xs.length ? '<details class="grupo"' + (abierto ? ' open' : '') + '><summary>' + titulo + ' (' + xs.length + ')</summary><ul>' + xs.map(function (x) {
-          return '<li>Fila ' + x.fila + ' — ' + nom(x) + (x.fecha ? ' · ' + f(x.fecha) : '') + ': ' + esc(texto || x.motivo) + '</li>'; }).join('') + '</ul></details>' : '';
+      var fe = function (iso) { return esc(Validaciones.textoFecha(iso)); };
+      var lista = function (titulo, xs, texto) {
+        return xs.length ? '<details class="grupo"><summary>' + titulo + ' (' + xs.length + ')</summary><ul>' + xs.map(function (x) { return '<li>' + nom(x) + ' — ' + texto(x) + '</li>'; }).join('') + '</ul></details>' : '';
       };
-      cuerpo.innerHTML = cab + '<div class="resumen"><div><div class="valor num">' + a.cambios.length + '</div><div class="etiqueta">para actualizar</div></div>' +
-        '<div><div class="valor num">' + a.iguales + '</div><div class="etiqueta">ya coinciden</div></div>' +
-        '<div><div class="valor num">' + (a.no_encontrados.length + a.inactivos.length + a.observados.length) + '</div><div class="etiqueta">no se tocan</div></div></div></section>' +
-        (a.cambios.length ? '<section class="tarjeta" style="margin-bottom:16px"><h2>Cambios (' + a.cambios.length + ')</h2>' +
-          '<div class="tabla-scroll"><table class="datos"><thead><tr><th>Fila</th><th>Empleado</th><th>Contratación vigente</th><th>Pasa a</th><th>Ingreso original</th></tr></thead><tbody>' +
-          a.cambios.map(function (x) {
-            return '<tr><td class="num">' + x.fila + '</td><td>' + nom(x) + '</td><td>' + f(x.antes) + '</td><td><b>' + esc(Validaciones.textoFecha(x.fecha)) + '</b></td><td>' +
-              (x.poner_original ? '<b>' + esc(Validaciones.textoFecha(x.fecha)) + '</b> <span class="sutil">(era desconocido)</span>' : f(x.original)) + '</td></tr>';
-          }).join('') + '</tbody></table></div>' +
-          (desconocidas ? '<label class="interruptor" style="margin-top:14px"><span><b>Usar la misma fecha como ingreso original</b><br><span class="sutil" style="font-size:13px">Solo para los ' + desconocidas + ' que hoy tienen el ingreso original desconocido. Dejalo apagado si pudieron haber trabajado antes en la empresa.</span></span>' +
-            '<input type="checkbox" id="fcqOriginal"' + (fcq.original ? ' checked' : '') + '></label>' : '') + '</section>' : '') +
-        ((a.no_encontrados.length + a.inactivos.length + a.observados.length) ? '<section class="tarjeta" style="margin-bottom:16px"><h2>No se tocan</h2>' +
-          lista('Para revisar', a.observados, '', true) +
-          lista('No están en el sistema', a.no_encontrados, 'el CUIL no coincide con ningún empleado. Si corresponde, dalo de alta.', true) +
-          lista('Inactivos en el sistema', a.inactivos, 'figura en el cuadro pero está dado de baja aquí. Revisá si hay que reincorporarlo.', true) + '</section>' : '') +
-        '<div class="navegacion-pasos"><span class="sutil">' + (a.cambios.length ? 'Se actualizan ' + a.cambios.length + ' empleados.' : 'No hay nada para actualizar.') + '</span>' +
-        '<button class="btn primario grande" id="fcqAplicar"' + (a.cambios.length ? '' : ' disabled') + '>Actualizar fechas</button></div>';
+      var otros = a.no_encontrados.concat(a.observados);
+      cuerpo.innerHTML = cab + '<p>Se completan <b>' + a.completar.length + '</b> fechas de ingreso y se agregan <b>' + a.eventos.length + '</b> eventos de reingreso.' +
+        (a.iguales ? ' <span class="sutil">' + a.iguales + ' ya estaban al día.</span>' : '') + '</p>' +
+        lista('Fecha de ingreso a completar', a.completar, function (x) { return fe(x.fecha); }) +
+        lista('Evento de reingreso', a.eventos, function (x) { return fe(x.fecha) + ' <span class="sutil">(ingreso anterior ' + fe(x.original) + ')</span>'; }) +
+        lista('No se tocan', otros, function (x) { return esc(x.motivo || 'no está en el sistema.'); }) +
+        '<div style="margin-top:14px"><button class="btn primario grande" id="fcqAplicar"' + (hay ? '' : ' disabled') + '>' + (hay ? 'Cargar fechas' : 'No hay nada para cargar') + '</button></div></section>';
     }
     $('#fcqOtroArch').addEventListener('click', function () { fcq.hojas = null; fcq.analisis = null; dibujarFechasCuadro(); });
     if ($('#fcqHoja')) $('#fcqHoja').addEventListener('change', function (e) { fcq.hoja = Number(e.target.value); analizarCuadro(); });
-    if ($('#fcqOriginal')) $('#fcqOriginal').addEventListener('change', function (e) { fcq.original = e.target.checked; analizarCuadro(); });
-    if (!a.valido || !a.cambios.length) return;
+    if (!hay) return;
     $('#fcqAplicar').addEventListener('click', function () {
-      abrirDialogo('<h2>Actualizar fechas de ingreso</h2><p>Se actualiza la contratación vigente de <b>' + a.cambios.length + ' empleados</b>' +
-        (fcq.original ? ' y el ingreso original de los que no lo tenían' : '') + '.</p><p class="sutil">Antes se hace una copia de seguridad. Cada cambio queda en el historial del empleado.</p>' + pie('Actualizar', 'fcqOk'));
-      $('#fcqOk').addEventListener('click', function () {
-        guardar(this, api('fechasCuadroAplicar', fcq.hojas[fcq.hoja].grilla, { original: fcq.original }, fcq.archivo), 'Fechas actualizadas.').then(function (r) {
-          fcq.terminado = r; dibujarFechasCuadro();
-        }).catch(function () {});
-      });
+      guardar(this, api('fechasCuadroAplicar', fcq.hojas[fcq.hoja].grilla, fcq.archivo), 'Fechas cargadas.').then(function (r) {
+        fcq.terminado = r; dibujarFechasCuadro();
+      }).catch(function () {});
     });
   }
 
