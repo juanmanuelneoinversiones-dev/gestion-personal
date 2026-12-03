@@ -173,6 +173,9 @@ a.btn { text-decoration: none; }
 .barras .pista { height: 8px; background: rgba(33, 33, 33, .06); border-radius: 6px; overflow: hidden; }
 .barras .relleno { height: 100%; width: 0; background: linear-gradient(90deg, var(--negro-80), var(--negro)); border-radius: 6px;
   transition: width 1.1s var(--suave); }
+.barras .ir-obra { cursor: pointer; border-radius: 8px; margin: 0 -8px; padding-left: 8px; padding-right: 8px; transition: background .2s; }
+.barras .ir-obra:hover { background: var(--naranja-10); }
+.barras .ir-obra:hover > span:first-child { text-decoration: underline; text-underline-offset: 3px; }
 .barras .fila:hover .relleno { background: linear-gradient(90deg, var(--naranja-60), var(--naranja)); }
 
 .avisos { display: grid; gap: 8px; margin-top: 18px; }
@@ -2737,7 +2740,7 @@ if (typeof module !== 'undefined') module.exports = Novedades;
       '<div class="dos-col">' +
       '<section class="tarjeta"><h2>Empleados por obra</h2><div class="barras">' +
       (obrasActivas().map(function (o) { var n = cuentaPorObra(o.nombre);
-        return '<div class="fila"><span>' + esc(o.nombre) + '</span><span class="pista"><span class="relleno" data-w="' + (n / max * 100) + '"></span></span><b class="num">' + n + '</b></div>'; }).join('') || '<p class="sutil">Todavía no hay obras.</p>') +
+        return '<div class="fila ir-obra" role="link" tabindex="0" data-obra="' + esc(o.nombre) + '" title="Ver los empleados de ' + esc(o.nombre) + '"><span>' + esc(o.nombre) + '</span><span class="pista"><span class="relleno" data-w="' + (n / max * 100) + '"></span></span><b class="num">' + n + '</b></div>'; }).join('') || '<p class="sutil">Todavía no hay obras.</p>') +
       '</div>' +
       '<div class="avisos" id="avisosInicio"></div></section>' +
       '<section class="tarjeta"><div class="cab-tarjeta"><h2>Tareas frecuentes</h2><button class="btn texto chico" id="personalizarAccesos" title="Elegir qué tareas ver acá y en qué orden">' + ICO.editar + ' Personalizar</button></div>' +
@@ -2747,6 +2750,12 @@ if (typeof module !== 'undefined') module.exports = Novedades;
     dibujarAvisos($('#avisosInicio'));
     $$('.kpi', c).forEach(function (k) { k.addEventListener('click', function () { location.hash = k.dataset.ir; }); });
     $$('.acceso', c).forEach(function (a) { a.addEventListener('click', function () { irAcceso(a.dataset.a); }); });
+    // Cada obra lleva a la lista de sus empleados activos.
+    $$('.ir-obra', c).forEach(function (f) {
+      var ir = function () { estadoTabla.vista = 'lista'; location.hash = 'empleados?obra=' + encodeURIComponent(f.dataset.obra); };
+      f.addEventListener('click', ir);
+      f.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); ir(); } });
+    });
     $('#personalizarAccesos').addEventListener('click', dialogoAccesos);
   };
   // ---------- Tareas frecuentes (D47): cada usuario elige las suyas; se guardan en su usuario, no en esta PC ----------
