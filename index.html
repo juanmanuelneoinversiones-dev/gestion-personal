@@ -516,6 +516,18 @@ body.oscuro .graf-tip { color: #212121; }
 .tipo-planilla button:hover { color: var(--negro); }
 .tipo-planilla button.elegido { background: var(--negro); color: #fff; }
 
+/* Horas y ausencias (cuadro del contador) */
+table.datos tfoot td { padding: 12px; border-top: 2px solid var(--linea); font-weight: 600; white-space: nowrap; }
+table.datos.compacta { font-size: 13px; margin: 8px 0 4px; }
+table.datos.compacta th, table.datos.compacta td { padding: 6px 6px; }
+table.datos.compacta th:not(:first-child):not(:last-child), table.datos.compacta td.num { text-align: right; }
+table.datos.compacta tbody tr { cursor: default; }
+table.datos.compacta tr.mes td { border-bottom-color: var(--negro-60); }
+details.horas-anio { margin-bottom: 8px; }
+.lista-revisar { padding-left: 18px; margin: 0 0 8px; }
+.lista-revisar li { margin-bottom: 12px; line-height: 1.7; }
+.lista-revisar select { max-width: 340px; }
+
 </style>
 <script>
 // Generado por herramientas/construir.js: no editar.
@@ -547,6 +559,7 @@ var URL_SISTEMA = "https://script.google.com/macros/s/AKfycbwQGVH4S_gJ20OvtMFMCy
     <a href="#obras" data-p="obras" data-corto="Obras" title="Obras"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18M5 21V8l7-5 7 5v13M9 21v-6h6v6"/></svg><span class="txt">Obras</span></a>
     <a href="#planillas" data-p="planillas" data-corto="Planillas" title="Planillas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9V3h12v6M6 18H4a1 1 0 0 1-1-1v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6a1 1 0 0 1-1 1h-2"/><path d="M6 14h12v7H6z"/></svg><span class="txt">Planillas</span></a>
     <a href="#pedidos" data-p="pedidos" data-corto="Ropa" title="Pedidos de ropa"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3L3 6l2 5 2-1v11h10V10l2 1 2-5-5-3a4 4 0 0 1-8 0z"/></svg><span class="txt">Pedidos de ropa</span></a>
+    <a href="#horas" data-p="horas" data-corto="Horas" title="Horas y ausencias"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span class="txt">Horas y ausencias</span></a>
     <a href="#historial" data-p="historial" data-corto="Historial" title="Historial de emisiones"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 3"/></svg><span class="txt">Historial de emisiones</span></a>
     <div class="sep"></div>
     <a href="#configuracion" data-p="configuracion" data-corto="Ajustes" title="Configuración"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span class="txt">Configuración</span></a>
@@ -2090,6 +2103,261 @@ if (typeof module !== 'undefined') module.exports = Listado;
 
 </script>
 <script>
+/**
+ * Horas por quincena desde el cuadro de novedades del contador (el corregido, el que se le manda).
+ * - leer: encuentra encabezados, período y filas del cuadro.
+ * - cruzar: vincula cada fila con un empleado (CUIL; si no, apellido y nombre con confirmación). Nunca cambia datos del empleado.
+ * - referencia: lo que sumó la mayoría esa quincena (se compara contra eso, no contra la «completa» de arriba del cuadro).
+ * - calcular: por quincena, si estuvo completa (sin ingreso ni baja en el medio) y las horas no trabajadas.
+ * - sumar: totales de varias quincenas.
+ * JS puro: lo usan servicios.js, la interfaz y las pruebas. Ver docs/decisiones.md D46.
+ */
+var Novedades = (function () {
+  function V() { return typeof Validaciones !== 'undefined' ? Validaciones : require('./validaciones'); }
+
+  var MESES = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', 'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'];
+  var CAMPOS = ['hs_normales', 'hs_feriado', 'hs_accidente', 'hs_enfermedad', 'hs_vacaciones'];
+  var MOTIVOS_BAJA = { renuncia: 'renuncia', despido: 'despido', fin_contrato: 'fin de contrato', otro: 'baja' };
+
+  /** Número de celda: 87 · '87,5' · '1.234,5' · '' → null. */
+  function numero(v) {
+    if (v == null || v === '') return null;
+    if (typeof v === 'number') return isFinite(v) ? v : null;
+    var s = String(v).trim().replace(/\s/g, '');
+    if (!s) return null;
+    if (/^-?\d+,\d+$/.test(s)) s = s.replace(',', '.');
+    else if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) s = s.replace(/\./g, '').replace(',', '.');
+    var n = Number(s);
+    return isFinite(n) ? n : null;
+  }
+  function r2(n) { return Math.round(n * 100) / 100; }
+  function digitos(v) { var d = String(v == null ? '' : v).replace(/\D/g, ''); return d.length === 11 ? d : ''; }
+  /** Clave de nombre: sin tildes ni signos, palabras ordenadas (cruza «PEREZ JUAN» con «JUAN PEREZ»). */
+  function claveNombre(s) {
+    return V().clave(s).replace(/[^A-Z0-9Ñ ]/g, ' ').split(' ').filter(Boolean).sort().join(' ');
+  }
+
+  // ---------- Lectura ----------
+  var COLUMNAS = {
+    cuil: /\bCUIL\b/, nombre: /EMPLEADO|APELLIDO/, ingreso: /INGRESO/, categoria: /CATEGOR/, orden: /ORDEN/,
+    hs_normales: /^HS ?NORM/, hs_feriado: /^FERIADO/, presentismo: /PAGAR|PRESENTISMO/, hs_accidente: /ACCID/,
+    hs_enfermedad: /^HS ?ENF/, hs_vacaciones: /^VACAC/
+  };
+
+  /** Fila de encabezados: necesita CUIL, EMPLEADO y HS NORM. Devuelve {fila, columnas} (base 0) o null. */
+  function encabezado(grilla) {
+    var Val = V();
+    for (var i = 0; i < Math.min(grilla.length, 30); i++) {
+      var col = {};
+      (grilla[i] || []).forEach(function (v, j) {
+        var k = Val.clave(v);
+        if (!k) return;
+        Object.keys(COLUMNAS).forEach(function (c) { if (col[c] == null && COLUMNAS[c].test(k)) col[c] = j; });
+      });
+      if (col.cuil != null && col.nombre != null && col.hs_normales != null) return { fila: i, columnas: col };
+    }
+    return null;
+  }
+
+  /** «2° QNA. NOVIEMBRE 2026» → {anio, mes, quincena}; null si no se entiende. */
+  function periodoDeTexto(t) {
+    var k = V().clave(t), mes = 0, anio, q;
+    MESES.forEach(function (m, i) { if (k.indexOf(m) >= 0) mes = i + 1; });
+    if (!mes && /SETIEMBRE/.test(k)) mes = 9;
+    anio = /\b(20\d\d)\b/.exec(k);
+    q = /\b([12])\s*(?:°|º|O|RA|DA|A)?\.?\s*(?:QNA|QUINCENA|Q)\b/.exec(k) || (/\bPRIMERA\b/.test(k) ? [0, '1'] : /\bSEGUNDA\b/.test(k) ? [0, '2'] : null);
+    if (!mes || !anio || !q) return null;
+    return { anio: Number(anio[1]), mes: mes, quincena: Number(q[1]) };
+  }
+  /** «CUADRO NOVEDADES 11-2026 2°Q .xlsx» → {anio, mes, quincena}. */
+  function periodoDeArchivo(nombre) {
+    var m = /(\d{1,2})\s*-\s*(20\d\d)\s*([12])\s*(?:°|º|o)?\s*Q/i.exec(String(nombre || ''));
+    if (!m || +m[1] < 1 || +m[1] > 12) return null;
+    return { anio: Number(m[2]), mes: Number(m[1]), quincena: Number(m[3]) };
+  }
+  function mismoPeriodo(a, b) { return a && b && a.anio === b.anio && a.mes === b.mes && a.quincena === b.quincena; }
+
+  function leer(grilla, archivo) {
+    var Val = V();
+    grilla = grilla || [];
+    var enc = encabezado(grilla);
+    if (!enc) return { valido: false, mensaje: 'No se encontró la fila de encabezados con las columnas CUIL, EMPLEADO y HS NORM.' };
+    var c = enc.columnas, celda = function (f, k) { return c[k] == null ? null : (f || [])[c[k]]; };
+
+    // Período: la fila «PERIODO» de arriba (con las horas de una quincena completa y de feriado); si no, el nombre del archivo.
+    var porCelda = null, completa = null, feriado = null;
+    for (var i = 0; i < enc.fila; i++) {
+      var f = grilla[i] || [];
+      if (!f.some(function (v) { return /PERIODO/.test(Val.clave(v)); })) continue;
+      f.forEach(function (v) { if (!porCelda && typeof v === 'string') porCelda = periodoDeTexto(v); });
+      completa = numero(celda(f, 'hs_normales'));
+      feriado = numero(celda(f, 'hs_feriado'));
+    }
+    var porNombre = periodoDeArchivo(archivo), avisos = [];
+    if (porCelda && porNombre && !mismoPeriodo(porCelda, porNombre)) avisos.push('El período del cuadro no coincide con el nombre del archivo: se usa el del cuadro.');
+    var periodo = porCelda || porNombre;
+    if (!periodo) return { valido: false, mensaje: 'No se pudo leer el período (por ejemplo «2° QNA. NOVIEMBRE 2026»).' };
+    if (completa == null) avisos.push('No figuran las horas de una quincena completa: no se pueden calcular las horas no trabajadas de este cuadro.');
+
+    var filas = [];
+    for (var n = enc.fila + 1; n < grilla.length; n++) {
+      var r = grilla[n] || [];
+      var nombre = String(celda(r, 'nombre') == null ? '' : celda(r, 'nombre')).replace(/\s+/g, ' ').trim();
+      var crudo = String(celda(r, 'cuil') == null ? '' : celda(r, 'cuil')).trim(), d = digitos(crudo);
+      // Filas de empleados: con nombre y (CUIL de 11 dígitos o número de orden). Totales y el bloque por categoría quedan afuera.
+      if (!nombre || !(d || typeof celda(r, 'orden') === 'number' || /^\d+$/.test(String(celda(r, 'orden') || '').trim()))) continue;
+      var fe = Val.fecha(celda(r, 'ingreso'));
+      var x = { fila: n + 1, nombre: nombre, cuil: d ? Val.cuil(d).valor : crudo, categoria: Val.textoMayus(celda(r, 'categoria')),
+        fecha_ingreso: fe.valida ? fe.iso : '', sin_presentismo: Val.clave(celda(r, 'presentismo')) === 'NO' };
+      CAMPOS.forEach(function (k) { x[k] = numero(celda(r, k)); });
+      filas.push(x);
+    }
+    if (!filas.length) return { valido: false, mensaje: 'El cuadro no tiene filas de empleados.' };
+    var vacias = filas.filter(function (x) { return !esSereno(x.categoria) && sumaHoras(x) === 0; }).length;
+    if (vacias) avisos.push(vacias + (vacias === 1 ? ' fila no tiene' : ' filas no tienen') + ' ninguna hora cargada: cuentan como quincena sin trabajar. Si el cuadro estaba incompleto, volvé a subirlo cuando lo tengas.');
+    return { valido: true, periodo: { anio: periodo.anio, mes: periodo.mes, quincena: periodo.quincena }, hs_completa: completa,
+      hs_feriado: feriado, referencia: referencia(filas), filas: filas, avisos: avisos, encabezado_fila: enc.fila + 1 };
+  }
+
+  function sumaHoras(x) { return ['hs_normales', 'hs_accidente', 'hs_enfermedad', 'hs_vacaciones'].reduce(function (s, k) { return s + (Number(x[k]) || 0); }, 0); }
+  /**
+   * Horas de referencia de la quincena: lo que sumó la mayoría (normales + accidente + enfermedad + vacaciones), sin serenos
+   * ni filas vacías. Lo que le pasó a todos (la hora del sábado con feriado, un día de lluvia general) no cuenta como falta.
+   * Empate: la mayor. Devuelve {valor, cuantos, de} o null.
+   */
+  function referencia(filas) {
+    var m = {}, de = 0;
+    filas.forEach(function (x) { if (esSereno(x.categoria)) return; var s = r2(sumaHoras(x)); if (!s) return; m[s] = (m[s] || 0) + 1; de++; });
+    var mejor = null;
+    Object.keys(m).forEach(function (k) { var v = Number(k); if (!mejor || m[k] > mejor.cuantos || (m[k] === mejor.cuantos && v > mejor.valor)) mejor = { valor: v, cuantos: m[k], de: de }; });
+    return mejor;
+  }
+
+  // ---------- Cruce con los empleados ----------
+  /** Clave de decisión: la misma persona se confirma una vez para todos los cuadros que se cargan juntos. */
+  function claveDecision(x) { var d = digitos(x.cuil); return d ? 'c' + d + '|' + claveNombre(x.nombre) : 'n' + claveNombre(x.nombre); }
+
+  /**
+   * @param filas de leer()
+   * @param empleados [{id, apellido_nombre, cuil}]
+   * @param decisiones {clave: {accion:'vincular', empleado_id} | {accion:'saltear'}}
+   * Estados: 'cuil' (listo) · 'confirmado' (listo, por decisión) · 'confirmar' (coincide el nombre, CUIL distinto o vacío)
+   * · 'elegir' (no se encontró) · 'saltear' (no se carga) · 'repetido' (la persona ya está en otra fila del mismo cuadro).
+   */
+  function cruzar(filas, empleados, decisiones) {
+    decisiones = decisiones || {};
+    var porCuil = {}, porNombre = {}, porId = {};
+    empleados.forEach(function (e) {
+      porId[e.id] = e;
+      var d = digitos(e.cuil), k = claveNombre(e.apellido_nombre);
+      if (d) (porCuil[d] = porCuil[d] || []).push(e);
+      if (k) (porNombre[k] = porNombre[k] || []).push(e);
+    });
+    var usados = {};
+    var items = filas.map(function (x) {
+      var it = Object.assign({}, x, { clave: claveDecision(x), empleado_id: null, propuesta: null, estado: 'elegir', motivo: '' });
+      var dec = decisiones[it.clave];
+      var c = porCuil[digitos(x.cuil)] || [], n = porNombre[claveNombre(x.nombre)] || [];
+      if (dec && dec.accion === 'saltear') { it.estado = 'saltear'; it.motivo = 'Se eligió no cargarla.'; }
+      else if (dec && dec.accion === 'vincular' && porId[dec.empleado_id]) { it.estado = 'confirmado'; it.empleado_id = Number(dec.empleado_id); }
+      else if (c.length === 1) { it.estado = 'cuil'; it.empleado_id = c[0].id; }
+      else if (c.length > 1) { it.motivo = 'Hay ' + c.length + ' empleados con ese CUIL en el sistema.'; }
+      else if (n.length === 1) {
+        it.estado = 'confirmar'; it.propuesta = { empleado_id: n[0].id, apellido_nombre: n[0].apellido_nombre, cuil: n[0].cuil };
+        it.motivo = digitos(x.cuil) ? 'Coincide el nombre pero el CUIL es distinto.' : 'Coincide el nombre; el cuadro no trae un CUIL legible.';
+      } else if (n.length > 1) it.motivo = 'Hay ' + n.length + ' empleados con ese nombre.';
+      else it.motivo = 'No está en el sistema ni por CUIL ni por nombre.';
+      if (it.empleado_id != null) {
+        if (usados[it.empleado_id]) { it.estado = 'repetido'; it.motivo = 'Ya está en la fila ' + usados[it.empleado_id] + ' de este cuadro: no se carga dos veces.'; it.empleado_id = null; }
+        else usados[it.empleado_id] = it.fila;
+      }
+      return it;
+    });
+    var cuenta = function (e) { return items.filter(function (i) { return i.estado === e; }).length; };
+    var conteos = { cuil: cuenta('cuil'), confirmado: cuenta('confirmado'), confirmar: cuenta('confirmar'), elegir: cuenta('elegir'),
+      saltear: cuenta('saltear'), repetido: cuenta('repetido') };
+    conteos.cargar = conteos.cuil + conteos.confirmado;
+    return { items: items, conteos: conteos, listo: !conteos.confirmar && !conteos.elegir };
+  }
+
+  // ---------- Cálculo por quincena ----------
+  function dos(n) { return (n < 10 ? '0' : '') + n; }
+  /** Días que cubre el período: quincena (1–15 / 16–fin) o el mes entero (serenos). */
+  function rango(p, mesEntero) {
+    var fin = new Date(Date.UTC(p.anio, p.mes, 0)).getUTCDate(), base = p.anio + '-' + dos(p.mes) + '-';
+    if (mesEntero) return { desde: base + '01', hasta: base + dos(fin) };
+    return p.quincena === 1 ? { desde: base + '01', hasta: base + '15' } : { desde: base + '16', hasta: base + dos(fin) };
+  }
+  function diaMes(iso) { return +iso.slice(8, 10) + '/' + +iso.slice(5, 7); }
+  function esSereno(categoria) { return /SERENO/.test(V().clave(categoria)); }
+
+  /**
+   * Qué pasó en el medio del período (ingreso después del primer día, baja antes del último): «renuncia 2/12».
+   * Fuentes: la fecha de ingreso del cuadro y el historial del sistema (ingresos, reincorporaciones y bajas con fecha).
+   */
+  function cambiosEnPeriodo(r, fechaIngresoCuadro, eventos) {
+    var notas = [], vistas = {};
+    function agregar(fecha, texto) { var k = texto + fecha; if (!vistas[k]) { vistas[k] = 1; notas.push({ fecha: fecha, texto: texto + ' ' + diaMes(fecha) }); } }
+    if (fechaIngresoCuadro && fechaIngresoCuadro > r.desde && fechaIngresoCuadro <= r.hasta) agregar(fechaIngresoCuadro, 'ingreso');
+    (eventos || []).forEach(function (ev) {
+      if (!ev.fecha_conocida || !ev.fecha) return;
+      if ((ev.tipo === 'ingreso' || ev.tipo === 'reincorporacion') && ev.fecha > r.desde && ev.fecha <= r.hasta) agregar(ev.fecha, ev.tipo === 'ingreso' ? 'ingreso' : 'reincorporación');
+      if (ev.tipo === 'baja' && ev.fecha >= r.desde && ev.fecha < r.hasta) agregar(ev.fecha, MOTIVOS_BAJA[ev.motivo_baja] || 'baja');
+    });
+    return notas.sort(function (a, b) { return a.fecha < b.fecha ? -1 : 1; }).map(function (x) { return x.texto; });
+  }
+
+  /**
+   * Una quincena de un empleado, lista para mostrar.
+   * @param item fila guardada (cuadro_items)  @param cuadro cabecera (cuadros)  @param eventos historial del empleado
+   * no_trabajadas: horas (quincenales) contra la referencia del cuadro (lo que hizo la mayoría) o días (serenos, 2ª quincena, sobre 30); null si no se calcula, con `nota`.
+   */
+  function calcular(item, cuadro, eventos) {
+    var p = { anio: cuadro.anio, mes: cuadro.mes, quincena: cuadro.quincena }, sereno = esSereno(item.categoria);
+    var q = { anio: p.anio, mes: p.mes, quincena: p.quincena, cuadro_id: cuadro.id, sereno: sereno, sin_presentismo: !!item.sin_presentismo,
+      completa: true, nota: '', no_trabajadas: null, unidad: sereno ? 'dias' : 'horas' };
+    CAMPOS.forEach(function (k) { q[k] = item[k] == null ? null : Number(item[k]); });
+    if (sereno && p.quincena === 1) { q.nota = 'Serenos: los días se cargan en la 2ª quincena.'; return q; }
+    var cambios = cambiosEnPeriodo(rango(p, sereno), item.fecha_ingreso, eventos);
+    if (cambios.length) { q.completa = false; q.nota = cambios.join(', '); return q; }
+    if (sereno) { q.no_trabajadas = Math.max(0, r2(30 - (q.hs_normales || 0))); return q; }
+    var ref = cuadro.hs_referencia != null && cuadro.hs_referencia !== '' ? cuadro.hs_referencia : cuadro.hs_completa;
+    if (ref == null || ref === '') { q.nota = 'Sin horas de referencia para esta quincena.'; return q; }
+    q.no_trabajadas = Math.max(0, r2(Number(ref) - sumaHoras(q)));
+    return q;
+  }
+
+  /** Totales de varias quincenas (ya calculadas). */
+  function sumar(quincenas) {
+    var t = { quincenas: quincenas.length, sin_presentismo: 0, hs_no_trabajadas: 0, dias_no_trabajados: 0, calculadas: 0, dias_trabajados: 0, incompletas: [] };
+    CAMPOS.forEach(function (k) { t[k] = 0; });
+    quincenas.forEach(function (q) {
+      CAMPOS.forEach(function (k) { if (!q.sereno || k !== 'hs_normales') t[k] += q[k] || 0; });
+      if (q.sereno) t.dias_trabajados += q.hs_normales || 0;
+      if (q.sin_presentismo) t.sin_presentismo++;
+      if (q.no_trabajadas != null) { t.calculadas++; if (q.unidad === 'dias') t.dias_no_trabajados += q.no_trabajadas; else t.hs_no_trabajadas += q.no_trabajadas; }
+      if (!q.completa) t.incompletas.push({ anio: q.anio, mes: q.mes, quincena: q.quincena, nota: q.nota });
+    });
+    CAMPOS.concat(['hs_no_trabajadas', 'dias_no_trabajados', 'dias_trabajados']).forEach(function (k) { t[k] = r2(t[k]); });
+    return t;
+  }
+
+  /** «2ª quincena de noviembre 2026» / «noviembre 2026». */
+  function textoPeriodo(p, sinQuincena) {
+    var m = MESES[p.mes - 1].toLowerCase() + ' ' + p.anio;
+    return sinQuincena || !p.quincena ? m : p.quincena + 'ª quincena de ' + m;
+  }
+  function clavePeriodo(p) { return p.anio * 100 + p.mes + (p.quincena ? p.quincena / 10 : 0); }
+
+  return { leer: leer, encabezado: encabezado, periodoDeTexto: periodoDeTexto, periodoDeArchivo: periodoDeArchivo, numero: numero,
+    referencia: referencia, cruzar: cruzar, claveDecision: claveDecision, claveNombre: claveNombre, rango: rango, calcular: calcular, sumar: sumar,
+    textoPeriodo: textoPeriodo, clavePeriodo: clavePeriodo, CAMPOS: CAMPOS, MESES: MESES };
+})();
+
+if (typeof module !== 'undefined') module.exports = Novedades;
+
+</script>
+<script>
 /* Gestión de Personal NEO — interfaz.
    Habla con el servidor solo por google.script.run (Apps Script o el simulador local).
    Usa la lógica compartida: Fechas, Padron, PlanillaHtml, Validaciones. */
@@ -2163,6 +2431,7 @@ if (typeof module !== 'undefined') module.exports = Listado;
     D = v; if (s && !D.sesion) D.sesion = s;
     D.marca = marca || v.marca || m || null;
     ped.lista = D.pedidos || [];
+    if (hz) hz.datos = null;   // los totales de horas dependen de bajas e ingresos: se vuelven a pedir
   }
   /** Nombre (o correo) de quien hizo un cambio, según la pestaña de usuarios. */
   function quien(correo) { return Usuarios.nombreDe((D && D.usuarios) || [], correo); }
@@ -2828,6 +3097,7 @@ if (typeof module !== 'undefined') module.exports = Listado;
       dd('Fecha de nacimiento', e.fecha_nacimiento) + dd('Nacionalidad', e.nacionalidad) +
       dd('Talle de botín', e.talle_botin) + dd('Talle de camisa', e.talle_camisa) + dd('Talle de pantalón', e.talle_pantalon) + dd('Observaciones', e.observaciones) +
       '</dl><h3>Historial laboral</h3><div id="fHist" class="sutil">Cargando historial…</div>' +
+      '<h3>Horas y ausencias</h3><div id="fHoras" class="sutil">Cargando…</div>' +
       '<h3>Ropa de trabajo</h3><div id="fRopa" class="sutil">Cargando…</div></div>';
     $('#velo').classList.add('visible'); $('#panel').classList.add('visible');
     var b;
@@ -2835,10 +3105,12 @@ if (typeof module !== 'undefined') module.exports = Listado;
     if ((b = $('#fObraB'))) b.addEventListener('click', function () { dialogoReasignar([id]); });
     if ((b = $('#fReinc'))) b.addEventListener('click', function () { dialogoReincorporar(e); });
     if ((b = $('#fEditar'))) b.addEventListener('click', function () { dialogoNuevo(e); });
-    var pedidoHist = api('historial', id);
+    var pedidoHist = api('historial', id), pedidoHoras = api('horasEmpleado', id);
+    pedidoHoras.then(function (qs) { var cont = $('#fHoras'); if (!cont) return; cont.className = ''; cont.innerHTML = bloqueHoras(qs, false); })
+      .catch(function (err) { var cont = $('#fHoras'); if (cont) cont.textContent = err.message; });
     $('#fImprimir').addEventListener('click', function () {
       var bt = this; bt.classList.add('ocupado');
-      pedidoHist.then(function (hist) { bt.classList.remove('ocupado'); dialogoImprimirFicha(e, hist); })
+      Promise.all([pedidoHist, pedidoHoras]).then(function (r) { bt.classList.remove('ocupado'); dialogoImprimirFicha(e, r[0], r[1]); })
         .catch(function (err) { bt.classList.remove('ocupado'); mostrarError(err); });
     });
     pedidoHist.then(function (hist) {
@@ -2876,13 +3148,13 @@ if (typeof module !== 'undefined') module.exports = Listado;
     });
     return r.sort(function (a, b) { return a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : 0; });
   }
-  /** Ficha A4 con la marca: datos, historial laboral y ropa. */
-  function documentoFicha(e, hist) {
+  /** Ficha A4 con la marca: datos, historial laboral, horas y ausencias, y ropa. */
+  function documentoFicha(e, hist, horas) {
     var fila = function (t, v) { return '<tr><th>' + esc(t) + '</th><td>' + (v ? esc(v) : '<span class="sd">Sin dato</span>') + '</td></tr>'; };
     var ropa = ropaDe(e.id);
     return '<!DOCTYPE html><html><head><meta charset="utf-8"><style>' + cssImpresion(false) +
       'h2{font-size:10.5pt;margin:16px 0 6px}.datos th{width:38%;font-weight:400;color:#555;border-bottom:1px solid #eee}.datos td{white-space:normal;font-weight:600}' +
-      '.sd{color:#999;font-weight:300}.hist td{white-space:normal}.an td{color:#999;text-decoration:line-through}</style></head><body>' +
+      '.sd{color:#999;font-weight:300}.hist td{white-space:normal}.hq{margin-bottom:8px}.hq td,.hq th{text-align:right;font-size:8.5pt;padding:2px 5px}.hq td:first-child,.hq th:first-child,.hq td:last-child,.hq th:last-child{text-align:left}.hq td:last-child{white-space:normal;color:#555}.hq tr.mes td{border-bottom:1px solid #999}.an td{color:#999;text-decoration:line-through}</style></head><body>' +
       encabezadoImpresion('Ficha de ' + e.apellido_nombre, 'N.º interno ' + e.id + '<br>' + (e.estado === 'activo' ? 'Activo' : 'Inactivo') + ' · impresa el ' + Validaciones.textoFecha(HOY_ISO)) +
       '<h2>Datos</h2><table class="datos"><tbody>' + fila('CUIL', e.cuil) + fila('DNI', EppHtml.dniDeCuil(e.cuil)) + fila('Categoría', e.categoria ? e.categoria + (e.tipo_planilla === 'mensual' ? ' (planilla mensual)' : ' (planilla quincenal)') : '') +
       fila('Cuadrilla', e.cuadrilla) + fila('Obra', e.obra || (e.estado === 'activo' ? 'Sin obra asignada' : '')) + fila('Ingreso original', e.fecha_ingreso_original) +
@@ -2892,16 +3164,18 @@ if (typeof module !== 'undefined') module.exports = Listado;
         return '<tr><td>' + (h.fecha_conocida ? Validaciones.textoFecha(h.fecha) : 'Fecha desconocida') + '</td><td>' + esc(textoEvento(h)) + (h.detalle && h.tipo !== 'migracion' ? '<br><span class="sd">' + esc(h.detalle) + '</span>' : '') + '</td>' +
           '<td>' + (h.usuario ? esc(quien(h.usuario)) + (h.origen === 'migracion' ? ' (importado)' : '') : '') + '</td></tr>';
       }).join('') + '</tbody></table>' : '<p class="sd">Sin movimientos registrados.</p>') +
+      '<h2>Horas y ausencias</h2>' + bloqueHoras(horas || [], true) +
+      (horas && horas.length ? '<p class="sd">Del cuadro de novedades del contador. «No trab.»: horas de menos frente a lo que hizo la mayoría esa quincena (faltas, permisos, lluvia).</p>' : '') +
       '<h2>Ropa de trabajo</h2>' + (ropa.length ? '<table><thead><tr><th>Fecha</th><th>Artículo</th><th>Talle</th><th>Pedido</th></tr></thead><tbody>' + ropa.map(function (x) {
         return '<tr' + (x.estado === 'anulado' ? ' class="an"' : '') + '><td>' + Validaciones.textoFecha(x.fecha) + '</td><td>' + esc(NOMBRE_ART(x.articulo)) + '</td><td>' + esc(x.talle) + '</td>' +
           '<td>n.º ' + x.pedido_id + (x.estado === 'anulado' ? ' (anulado)' : '') + '</td></tr>';
       }).join('') + '</tbody></table>' : '<p class="sd">Sin pedidos de ropa registrados.</p>') + '</body></html>';
   }
-  function dialogoImprimirFicha(e, hist) {
+  function dialogoImprimirFicha(e, hist, horas) {
     abrirDialogo('<h2>Imprimir ficha</h2><iframe class="vista-previa" id="fiFrame" style="height:62vh;background:#fff" title="Vista previa de la ficha"></iframe>' +
       '<div class="pie-dialogo"><button class="btn" data-cerrar>Cerrar</button><button class="btn primario" id="fiImp">' + ICO.imprimir.replace('<svg', '<svg width="18" height="18"') + ' Imprimir</button></div>');
     $('#dialogo').classList.add('ancho');
-    $('#fiFrame').srcdoc = documentoFicha(e, hist);
+    $('#fiFrame').srcdoc = documentoFicha(e, hist, horas);
     $('#fiImp').addEventListener('click', function () { var w = $('#fiFrame').contentWindow; w.focus(); w.print(); });
   }
   function dd(t, v) { return '<dt>' + t + '</dt><dd>' + (v ? esc(v) : '<span class="sutil" style="font-weight:300">Sin dato</span>') + '</dd>'; }
@@ -4160,6 +4434,286 @@ if (typeof module !== 'undefined') module.exports = Listado;
       guardar(this, api('fechasCuadroAplicar', fcq.hojas[fcq.hoja].grilla, fcq.archivo), 'Fechas cargadas.').then(function (r) {
         fcq.terminado = r; dibujarFechasCuadro();
       }).catch(function () {});
+    });
+  }
+
+  // ---------- HORAS: cuadro de novedades del contador (ya corregido), por quincena ----------
+  // Totales por empleado (normales, feriado, accidente, enfermedad, vacaciones, presentismo, no trabajadas).
+  // No trabajadas = lo que sumó la mayoría esa quincena − lo del empleado; si entró o se fue en el medio, se dice qué pasó y no se calcula.
+  function nHs(n) { return n == null || n === '' ? '—' : Number(n).toLocaleString('es-AR', { maximumFractionDigits: 2 }); }
+  function periodoQ(q) { return Novedades.textoPeriodo(q); }
+  function noTrab(q) { return q.no_trabajadas == null ? '' : nHs(q.no_trabajadas) + (q.unidad === 'dias' ? ' d' : ''); }
+  /** Texto de las incompletas: «1 quincena incompleta, sin calcular: renuncia 2/12». */
+  function textoIncompletas(t) {
+    if (!t.incompletas.length) return '';
+    return t.incompletas.length + (t.incompletas.length === 1 ? ' quincena incompleta, sin calcular: ' : ' quincenas incompletas, sin calcular: ') +
+      t.incompletas.map(function (x) { return x.nota; }).join(' · ');
+  }
+  /** Una línea de totales («1.520 hs normales · 40 enfermedad…»). */
+  function lineaTotales(t) {
+    var p = [];
+    if (t.hs_normales) p.push('<b>' + nHs(t.hs_normales) + '</b> hs normales');
+    if (t.dias_trabajados) p.push('<b>' + nHs(t.dias_trabajados) + '</b> días (sereno)');
+    [['hs_feriado', 'feriado'], ['hs_accidente', 'accidente/ART'], ['hs_enfermedad', 'enfermedad'], ['hs_vacaciones', 'vacaciones']].forEach(function (k) {
+      if (t[k[0]]) p.push('<b>' + nHs(t[k[0]]) + '</b> hs ' + k[1]);
+    });
+    if (t.sin_presentismo) p.push('<b>' + t.sin_presentismo + '</b> ' + (t.sin_presentismo === 1 ? 'quincena' : 'quincenas') + ' sin presentismo');
+    if (t.calculadas) p.push('<b>' + nHs(t.hs_no_trabajadas) + '</b> hs no trabajadas' + (t.dias_no_trabajados ? ' y <b>' + nHs(t.dias_no_trabajados) + '</b> días' : ''));
+    return p.join(' · ') || 'Sin horas cargadas.';
+  }
+  /** Tabla por quincena de un año, con subtotal por mes. `impresion`: sin clases de pantalla. */
+  function tablaQuincenas(qs, impresion) {
+    var meses = {};
+    qs.forEach(function (q) { (meses[q.mes] = meses[q.mes] || []).push(q); });
+    var celdas = function (q, sereno) {
+      return '<td class="num">' + nHs(q.hs_normales) + (sereno ? ' d' : '') + '</td><td class="num">' + nHs(q.hs_feriado) + '</td><td class="num">' + nHs(q.hs_accidente) + '</td>' +
+        '<td class="num">' + nHs(q.hs_enfermedad) + '</td><td class="num">' + nHs(q.hs_vacaciones) + '</td>';
+    };
+    var filas = Object.keys(meses).map(Number).sort(function (a, b) { return b - a; }).map(function (m) {
+      var lista = meses[m].sort(function (a, b) { return b.quincena - a.quincena; }), t = Novedades.sumar(lista);
+      var sub = lista.length > 1 ? '<tr class="mes"><td><b>' + Novedades.MESES[m - 1].charAt(0) + Novedades.MESES[m - 1].slice(1).toLowerCase() + '</b></td>' +
+        celdas({ hs_normales: t.hs_normales + t.dias_trabajados, hs_feriado: t.hs_feriado, hs_accidente: t.hs_accidente, hs_enfermedad: t.hs_enfermedad, hs_vacaciones: t.hs_vacaciones }, false) +
+        '<td class="num"><b>' + (t.calculadas ? nHs(t.hs_no_trabajadas) : '') + '</b></td><td></td></tr>' : '';
+      return sub + lista.map(function (q) {
+        var nota = [q.sin_presentismo ? 'sin presentismo' : '', !q.completa ? 'incompleta: ' + q.nota : (q.no_trabajadas == null && q.nota && !q.sereno ? q.nota : '')].filter(Boolean).join(' · ');
+        return '<tr><td>' + (lista.length > 1 ? '&nbsp;&nbsp;' : '') + q.quincena + 'ª ' + (lista.length > 1 ? '' : Novedades.MESES[m - 1].toLowerCase()) + '</td>' + celdas(q, q.sereno) +
+          '<td class="num">' + (noTrab(q) || '<span class="' + (impresion ? 'sd' : 'sutil') + '">—</span>') + '</td><td' + (impresion ? '' : ' class="sutil" style="font-size:12.5px;white-space:normal"') + '>' + esc(nota) + '</td></tr>';
+      }).join('');
+    }).join('');
+    return '<table class="' + (impresion ? 'hq' : 'datos compacta') + '"><thead><tr><th>Quincena</th><th>Norm.</th><th>Fer.</th><th>Acc.</th><th>Enf.</th><th>Vac.</th><th>No trab.</th><th></th></tr></thead><tbody>' + filas + '</tbody></table>';
+  }
+  /** Bloque de horas de un empleado (ficha en pantalla e impresa): un resumen por año y el detalle por quincena. */
+  function bloqueHoras(qs, impresion) {
+    if (!qs.length) return '<p class="' + (impresion ? 'sd' : 'sutil') + '">Sin cuadros del contador cargados para este empleado.</p>';
+    var anios = {};
+    qs.forEach(function (q) { (anios[q.anio] = anios[q.anio] || []).push(q); });
+    return Object.keys(anios).map(Number).sort(function (a, b) { return b - a; }).map(function (a) {
+      var t = Novedades.sumar(anios[a]), inc = textoIncompletas(t);
+      var cab = '<b>' + a + '</b> · ' + t.quincenas + (t.quincenas === 1 ? ' quincena' : ' quincenas') + ': ' + lineaTotales(t) + (inc ? '<br><span class="' + (impresion ? 'sd' : 'sutil') + '">' + esc(inc) + '</span>' : '');
+      if (impresion) return '<p>' + cab + '</p>' + tablaQuincenas(anios[a], true);
+      return '<details class="grupo horas-anio"><summary style="white-space:normal;line-height:1.5">' + cab + '</summary>' + tablaQuincenas(anios[a], false) + '</details>';
+    }).join('') + (impresion ? '' : '<p class="sutil" style="font-size:12.5px">Del cuadro de novedades que se le manda al contador. «No trab.»: horas de menos frente a lo que hizo la mayoría esa quincena (faltas con o sin aviso, permisos, lluvia).</p>');
+  }
+
+  var hz = { desde: HOY_ISO.slice(0, 4) + '-01', hasta: HOY_ISO.slice(0, 7), datos: null, clave: '', buscar: '', orden: 'nombre', desc: false };
+  pantallas.horas = function (c) {
+    var admin = esAdmin();
+    c.innerHTML = '<div class="encabezado"><div><h1>Horas y ausencias</h1><p class="sutil">Totales por empleado desde el cuadro de novedades que se le manda al contador (ya corregido).</p></div>' +
+      '<div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn" id="hzExcel">Exportar a Excel</button>' + (admin ? '<a class="btn primario" href="#cargar-cuadros">Cargar cuadros del contador</a>' : '') + '</div></div>' +
+      '<section class="tarjeta" style="margin-bottom:16px"><div class="herramientas"><label>Desde <input type="month" id="hzDesde" value="' + hz.desde + '"></label>' +
+      '<label>Hasta <input type="month" id="hzHasta" value="' + hz.hasta + '"></label>' +
+      '<button class="btn texto" data-rango="anio">Este año</button><button class="btn texto" data-rango="anterior">Año pasado</button><button class="btn texto" data-rango="mes">Este mes</button>' +
+      '<span style="flex:1"></span><input type="search" id="hzBuscar" placeholder="Buscar empleado" value="' + esc(hz.buscar) + '"></div></section>' +
+      '<div id="hzTabla"><div class="cargando">Sumando las quincenas…</div></div>' +
+      '<h2 style="margin-top:24px">Cuadros cargados</h2><div id="hzCuadros"><div class="cargando">Cargando…</div></div>';
+    function pedir() {
+      var k = hz.desde + '|' + hz.hasta;
+      if (hz.datos && hz.clave === k) { dibujar(); return; }
+      var d = hz.desde.split('-'), h = hz.hasta.split('-');
+      $('#hzTabla').innerHTML = '<div class="cargando">Sumando las quincenas…</div>';
+      api('horasPeriodo', { anio: +d[0], mes: +d[1] }, { anio: +h[0], mes: +h[1] }).then(function (qs) { hz.datos = qs; hz.clave = k; dibujar(); })
+        .catch(function (e) { var t = $('#hzTabla'); if (t) t.innerHTML = '<p>' + esc(e.message) + '</p>'; });
+    }
+    function filas() {
+      var por = {};
+      (hz.datos || []).forEach(function (q) { (por[q.empleado_id] = por[q.empleado_id] || []).push(q); });
+      var b = Validaciones.clave(hz.buscar);
+      var l = Object.keys(por).map(function (id) {
+        var e = empleado(Number(id)), t = Novedades.sumar(por[id]);
+        t.id = Number(id); t.nombre = e ? e.apellido_nombre : 'N.º interno ' + id; t.estado = e ? e.estado : '';
+        return t;
+      }).filter(function (t) { return !b || Validaciones.clave(t.nombre).indexOf(b) >= 0; });
+      var k = hz.orden;
+      l.sort(function (x, y) {
+        var r = k === 'nombre' ? (x.nombre < y.nombre ? -1 : x.nombre > y.nombre ? 1 : 0) : k === 'incompletas' ? x.incompletas.length - y.incompletas.length : (x[k] || 0) - (y[k] || 0);
+        return hz.desc ? -r : r;
+      });
+      return l;
+    }
+    var COLS = [['nombre', 'Empleado'], ['quincenas', 'Quinc.'], ['hs_normales', 'Normales'], ['hs_feriado', 'Feriado'], ['hs_accidente', 'Accidente'], ['hs_enfermedad', 'Enfermedad'],
+      ['hs_vacaciones', 'Vacaciones'], ['sin_presentismo', 'Sin present.'], ['hs_no_trabajadas', 'No trab.'], ['incompletas', 'Incompletas']];
+    function dibujar() {
+      var cont = $('#hzTabla'); if (!cont) return;
+      if (!hz.datos.length) { cont.innerHTML = '<section class="tarjeta"><p class="sutil" style="margin:0">No hay cuadros cargados en ese período.' + (admin ? ' Cargalos con «Cargar cuadros del contador».' : '') + '</p></section>'; return; }
+      var l = filas(), tot = Novedades.sumar(hz.datos.filter(function (q) { return l.some(function (t) { return t.id === q.empleado_id; }); }));
+      var celda = function (t, k) {
+        if (k === 'nombre') return '<td><b>' + esc(t.nombre) + '</b>' + (t.estado === 'inactivo' ? ' <span class="estado inactivo">Inactivo</span>' : '') + '</td>';
+        if (k === 'incompletas') return '<td class="sutil" style="white-space:normal;font-size:12.5px;max-width:220px">' + esc(t.incompletas.map(function (x) { return x.nota; }).join(' · ')) + '</td>';
+        if (k === 'hs_normales') return '<td class="num">' + nHs(t.hs_normales) + (t.dias_trabajados ? ' <span class="sutil">+ ' + nHs(t.dias_trabajados) + ' d</span>' : '') + '</td>';
+        if (k === 'hs_no_trabajadas') return '<td class="num">' + (t.calculadas ? nHs(t.hs_no_trabajadas) + (t.dias_no_trabajados ? ' <span class="sutil">+ ' + nHs(t.dias_no_trabajados) + ' d</span>' : '') : '—') + '</td>';
+        return '<td class="num">' + (t[k] ? nHs(t[k]) : '<span class="sutil">0</span>') + '</td>';
+      };
+      cont.innerHTML = '<div class="tabla-env"><table class="datos"><thead><tr>' + COLS.map(function (k) {
+        return '<th class="ord" data-ord="' + k[0] + '">' + k[1] + (hz.orden === k[0] ? '<span class="flecha">' + (hz.desc ? '↓' : '↑') + '</span>' : '') + '</th>';
+      }).join('') + '</tr></thead><tbody>' + l.map(function (t) { return '<tr data-id="' + t.id + '">' + COLS.map(function (k) { return celda(t, k[0]); }).join('') + '</tr>'; }).join('') +
+        '</tbody><tfoot><tr><td><b>Total</b> · ' + l.length + (l.length === 1 ? ' empleado' : ' empleados') + '</td>' + COLS.slice(1).map(function (k) {
+          return k[0] === 'incompletas' ? '<td class="num">' + tot.incompletas.length + '</td>' : k[0] === 'quincenas' ? '<td></td>' : celda(tot, k[0]);
+        }).join('') + '</tr></tfoot></table></div>' +
+        '<p class="sutil" style="font-size:12.5px">«No trab.»: horas de menos frente a lo que hizo la mayoría en cada quincena (faltas con o sin aviso, permisos, lluvia). No se calcula en las quincenas en que la persona entró o se fue. Los serenos se cuentan en días (sobre 30, en la 2ª quincena).</p>';
+      $$('th.ord', cont).forEach(function (h) { h.addEventListener('click', function () {
+        if (hz.orden === h.dataset.ord) hz.desc = !hz.desc; else { hz.orden = h.dataset.ord; hz.desc = h.dataset.ord !== 'nombre'; }
+        dibujar();
+      }); });
+      $$('tbody tr[data-id]', cont).forEach(function (r) { r.addEventListener('click', function () { if (empleado(Number(r.dataset.id))) abrirFicha(Number(r.dataset.id)); }); });
+    }
+    function cambiar() { hz.desde = val('#hzDesde') || hz.desde; hz.hasta = val('#hzHasta') || hz.hasta; pedir(); }
+    $('#hzDesde').addEventListener('change', cambiar);
+    $('#hzHasta').addEventListener('change', cambiar);
+    $$('[data-rango]', c).forEach(function (b) { b.addEventListener('click', function () {
+      var a = HOY_ISO.slice(0, 4), r = b.dataset.rango;
+      if (r === 'anio') { hz.desde = a + '-01'; hz.hasta = HOY_ISO.slice(0, 7); }
+      else if (r === 'anterior') { hz.desde = (a - 1) + '-01'; hz.hasta = (a - 1) + '-12'; }
+      else { hz.desde = hz.hasta = HOY_ISO.slice(0, 7); }
+      $('#hzDesde').value = hz.desde; $('#hzHasta').value = hz.hasta; pedir();
+    }); });
+    $('#hzBuscar').addEventListener('input', function (e) { hz.buscar = e.target.value; if (hz.datos) dibujar(); });
+    $('#hzExcel').addEventListener('click', function () {
+      if (!hz.datos) return;
+      var l = filas();
+      exportarExcel(this, 'Horas ' + hz.desde + ' a ' + hz.hasta, ['Empleado', 'Quincenas', 'Hs normales', 'Días sereno', 'Hs feriado', 'Hs accidente', 'Hs enfermedad', 'Hs vacaciones',
+        'Quincenas sin presentismo', 'Hs no trabajadas', 'Días no trabajados (sereno)', 'Quincenas incompletas'],
+        l.map(function (t) { return [t.nombre, t.quincenas, t.hs_normales, t.dias_trabajados, t.hs_feriado, t.hs_accidente, t.hs_enfermedad, t.hs_vacaciones, t.sin_presentismo,
+          t.calculadas ? t.hs_no_trabajadas : '', t.dias_no_trabajados || '', t.incompletas.map(function (x) { return periodoQ(x) + ': ' + x.nota; }).join(' · ')]; }),
+        'Horas ' + hz.desde + ' a ' + hz.hasta);
+    });
+    pedir();
+    api('cuadrosCargados').then(function (cs) {
+      var cont = $('#hzCuadros'); if (!cont) return;
+      if (!cs.length) { cont.innerHTML = '<section class="tarjeta"><p class="sutil" style="margin:0">Todavía no se cargó ningún cuadro.</p></section>'; return; }
+      var fila = function (x) {
+        return '<tr><td><b>' + esc(periodoQ(x)) + '</b></td><td class="sutil" style="white-space:normal">' + esc(x.archivo) + '</td><td class="num">' + x.filas + '</td>' +
+          '<td class="num">' + nHs(x.hs_referencia) + (x.hs_completa != null && x.hs_completa !== x.hs_referencia ? ' <span class="sutil">(cuadro: ' + nHs(x.hs_completa) + ')</span>' : '') + '</td>' +
+          '<td class="sutil">' + esc(quien(x.usuario)) + ' · ' + Validaciones.textoFecha(String(x.registrado).slice(0, 10)) + '</td>' +
+          '<td>' + (x.estado === 'vigente' ? (admin ? '<a class="btn texto" href="#cargar-cuadros">Volver a subir</a>' : '') : '<span class="estado inactivo">Reemplazado</span>') + '</td></tr>';
+      };
+      var tabla = function (l) { return '<div class="tabla-env"><table class="datos"><thead><tr><th>Quincena</th><th>Archivo</th><th>Filas</th><th>Referencia</th><th>Cargado</th><th></th></tr></thead><tbody>' + l.map(fila).join('') + '</tbody></table></div>'; };
+      var vig = cs.filter(function (x) { return x.estado === 'vigente'; }), rem = cs.filter(function (x) { return x.estado !== 'vigente'; });
+      cont.innerHTML = tabla(vig) + (rem.length ? '<details class="grupo" style="margin-top:10px"><summary>Cargas reemplazadas (' + rem.length + '): no se borran</summary>' + tabla(rem) + '</details>' : '') +
+        '<p class="sutil" style="font-size:12.5px">«Referencia»: horas que sumó la mayoría esa quincena; contra eso se calculan las no trabajadas. Volver a subir un cuadro de la misma quincena reemplaza la carga anterior (queda guardada).</p>';
+    }).catch(function (e) { var cont = $('#hzCuadros'); if (cont) cont.textContent = e.message; });
+  };
+
+  // Carga de cuadros: varios archivos a la vez. Cada fila se vincula por CUIL; si no, por nombre y se confirma. Las decisiones valen para todos los archivos.
+  var cc = { archivos: [], decisiones: {} };
+  pantallas['cargar-cuadros'] = function (c) {
+    $$('#nav a').forEach(function (a) { a.classList.toggle('activo', a.dataset.p === 'horas'); });
+    c.innerHTML = '<div class="encabezado"><div><h1>Cargar cuadros del contador</h1><p class="sutil">Subí el cuadro de novedades ya corregido (el que le mandás al contador). Se toman solo las horas: los datos de cada empleado no se tocan.</p></div>' +
+      '<div style="display:flex;gap:10px;flex-wrap:wrap"><a class="btn" href="#horas">← Volver a Horas</a></div></div><div id="ccCuerpo"></div>';
+    dibujarCC();
+  };
+  function hojaCuadro(hojas) { for (var i = 0; i < hojas.length; i++) if (Novedades.encabezado(hojas[i].grilla)) return i; return 0; }
+  function analizarCC(f) {
+    f.analizando = true;
+    return api('novedadesAnalizar', f.hojas[f.hoja].grilla, f.nombre, cc.decisiones).then(function (a) {
+      f.analizando = false; f.analisis = a;
+      if (a.valido && f.referencia == null && a.referencia) f.referencia = a.referencia.valor;
+    }).catch(function (e) { f.analizando = false; f.error = e.message; });
+  }
+  function leerArchivosCC(lista) {
+    Array.prototype.forEach.call(lista, function (archivo) {
+      var f = { nombre: archivo.name, hojas: null, hoja: 0, analisis: null, referencia: null, estado: '', error: '' };
+      cc.archivos.push(f);
+      var lector = new FileReader();
+      lector.onload = function () {
+        llamar('migracionLeerExcel', [String(lector.result).split(',')[1], archivo.name]).then(function (hojas) {
+          f.hojas = hojas; f.hoja = hojaCuadro(hojas);
+          return analizarCC(f);
+        }).catch(function (e) { f.error = e.message; }).then(dibujarCC);
+      };
+      lector.readAsDataURL(archivo);
+    });
+    dibujarCC();
+  }
+  /** Una decisión (vincular / no cargar) se aplica a todos los archivos que tienen esa fila. */
+  function decidirCC(clave, decision) {
+    if (decision) cc.decisiones[clave] = decision; else delete cc.decisiones[clave];
+    var afectados = cc.archivos.filter(function (f) { return f.analisis && f.analisis.valido && f.estado !== 'cargado' && f.analisis.items.some(function (i) { return i.clave === clave; }); });
+    afectados.forEach(function (f) { f.analizando = true; });
+    dibujarCC();
+    Promise.all(afectados.map(analizarCC)).then(dibujarCC);
+  }
+  function cargarCC(f) {
+    f.estado = 'cargando'; dibujarCC();
+    return api('novedadesCargar', f.hojas[f.hoja].grilla, f.nombre, f.hojas[f.hoja].nombre, cc.decisiones, f.referencia).then(function (r) {
+      if (r && r.vista) actualizarVista(r.vista, r.marca);
+      f.estado = 'cargado'; f.resultado = r.resultado; hz.datos = null; dibujarCC();
+    }).catch(function (e) { f.estado = ''; f.error = e.message; dibujarCC(); mostrarError(e); throw e; });
+  }
+  function dibujarCC() {
+    var cuerpo = $('#ccCuerpo'); if (!cuerpo) return;
+    var opcionesEmp = function (sel) {
+      return '<option value="">Elegir empleado…</option>' + D.empleados.slice().sort(function (a, b) { return a.apellido_nombre < b.apellido_nombre ? -1 : 1; }).map(function (e) {
+        return '<option value="' + e.id + '"' + (sel === e.id ? ' selected' : '') + '>' + esc(e.apellido_nombre) + ' · ' + esc(e.cuil) + (e.estado === 'inactivo' ? ' (inactivo)' : '') + '</option>';
+      }).join('');
+    };
+    var periodos = {};
+    cc.archivos.forEach(function (f) { if (f.analisis && f.analisis.valido) { var k = Novedades.clavePeriodo(f.analisis.periodo); periodos[k] = (periodos[k] || 0) + 1; } });
+    var tarjeta = function (f, i) {
+      var a = f.analisis, cab = '<div class="herramientas" style="margin-bottom:6px"><span><b>' + (a && a.valido ? esc(Novedades.textoPeriodo(a.periodo)) : esc(f.nombre)) + '</b>' +
+        (a && a.valido ? ' <span class="sutil">· ' + esc(f.nombre) + (f.hojas && f.hojas.length > 1 ? ' · hoja «' + esc(f.hojas[f.hoja].nombre) + '»' : '') + '</span>' : '') + '</span><span style="flex:1"></span>' +
+        (f.estado === 'cargado' ? '<span class="estado activo">Cargado ✓</span>' : '<button class="btn texto" data-quitar="' + i + '">Quitar</button>') + '</div>';
+      if (f.error && !a) return '<section class="tarjeta" style="margin-bottom:14px">' + cab + '<p>' + esc(f.error) + '</p></section>';
+      if (!f.hojas || (!a && !f.error) || f.analizando) return '<section class="tarjeta" style="margin-bottom:14px">' + cab + '<div class="cargando">Leyendo y cruzando con los empleados…</div></section>';
+      if (!a.valido) return '<section class="tarjeta" style="margin-bottom:14px">' + cab + '<p>' + esc(a.mensaje) + '</p></section>';
+      if (f.estado === 'cargado') {
+        return '<section class="tarjeta" style="margin-bottom:14px">' + cab + '<p class="sutil" style="margin:0">' + f.resultado.filas + ' empleados cargados' + (f.resultado.reemplazo ? '; la carga anterior de esta quincena quedó reemplazada (no se borra)' : '') + '.</p></section>';
+      }
+      var k = a.conteos, ref = a.referencia;
+      var avisos = a.avisos.slice();
+      if (periodos[Novedades.clavePeriodo(a.periodo)] > 1) avisos.push('Hay otro archivo de la misma quincena en esta carga: el que se cargue último reemplaza al otro.');
+      if (a.reemplaza) avisos.push('Esta quincena ya estaba cargada (' + a.reemplaza.archivo + ', por ' + quien(a.reemplaza.usuario) + ' el ' + Validaciones.textoFecha(String(a.reemplaza.registrado).slice(0, 10)) + '): esa carga queda reemplazada, no se borra.');
+      var pend = a.items.filter(function (x) { return x.estado === 'confirmar' || x.estado === 'elegir'; });
+      var resueltas = a.items.filter(function (x) { return x.estado === 'confirmado' || x.estado === 'saltear'; });
+      var rep = a.items.filter(function (x) { return x.estado === 'repetido'; });
+      var linea = function (x) { return 'Fila ' + x.fila + ': <b>' + esc(x.nombre) + '</b> <span class="sutil">(CUIL ' + esc(x.cuil || 'vacío') + ')</span>'; };
+      return '<section class="tarjeta" style="margin-bottom:14px">' + cab +
+        '<p style="margin:4px 0 10px"><b>' + k.cargar + '</b> de ' + a.items.length + ' filas listas (' + k.cuil + ' por CUIL' + (k.confirmado ? ', ' + k.confirmado + (k.confirmado === 1 ? ' confirmada' : ' confirmadas') : '') + ')' +
+        (pend.length ? ' · <b style="color:var(--naranja)">' + pend.length + ' por revisar</b>' : '') + (k.saltear ? ' · ' + k.saltear + ' sin cargar' : '') + '</p>' +
+        avisos.map(function (t) { return '<div class="aviso" style="margin-bottom:8px"><span>⚠</span><span>' + esc(t) + '</span></div>'; }).join('') +
+        '<div class="form" style="margin:6px 0 10px"><label>Horas de referencia<input type="number" step="0.5" min="1" max="200" data-ref="' + i + '" value="' + (f.referencia == null ? '' : f.referencia) + '">' +
+        '<span class="ayuda">' + (ref ? 'Lo que sumó la mayoría: ' + nHs(ref.valor) + ' hs (' + ref.cuantos + ' de ' + ref.de + ').' : '') + (a.hs_completa != null ? ' El cuadro dice ' + nHs(a.hs_completa) + ' de quincena completa.' : '') + '</span></label></div>' +
+        (pend.length ? '<h3 style="margin:10px 0 6px">Por revisar</h3><ul class="lista-revisar">' + pend.map(function (x) {
+          if (x.estado === 'confirmar') {
+            return '<li>' + linea(x) + ' — ' + esc(x.motivo) + '<br>¿Es <b>' + esc(x.propuesta.apellido_nombre) + '</b> <span class="sutil">(CUIL en el sistema ' + esc(x.propuesta.cuil) + ')</span>? ' +
+              '<button class="btn" data-clave="' + esc(x.clave) + '" data-vincular="' + x.propuesta.empleado_id + '">Sí, es la misma persona</button> ' +
+              '<select data-clave="' + esc(x.clave) + '" data-elegir>' + opcionesEmp(null).replace('Elegir empleado…', 'No, es otra…') + '</select> ' +
+              '<button class="btn texto" data-clave="' + esc(x.clave) + '" data-saltear>No cargar</button></li>';
+          }
+          return '<li>' + linea(x) + ' — ' + esc(x.motivo) + '<br><select data-clave="' + esc(x.clave) + '" data-elegir>' + opcionesEmp(null) + '</select> ' +
+            '<button class="btn texto" data-clave="' + esc(x.clave) + '" data-saltear>No cargar</button></li>';
+        }).join('') + '</ul>' : '') +
+        (resueltas.length ? '<details class="grupo"><summary>Resueltas (' + resueltas.length + ')</summary><ul>' + resueltas.map(function (x) {
+          var e = x.empleado_id ? empleado(x.empleado_id) : null;
+          return '<li>' + linea(x) + ' → ' + (x.estado === 'saltear' ? 'no se carga' : esc(e ? e.apellido_nombre : '')) + ' <button class="btn texto" data-clave="' + esc(x.clave) + '" data-deshacer>Deshacer</button></li>';
+        }).join('') + '</ul></details>' : '') +
+        (rep.length ? '<details class="grupo"><summary>Repetidas, no se cargan (' + rep.length + ')</summary><ul>' + rep.map(function (x) { return '<li>' + linea(x) + ' — ' + esc(x.motivo) + '</li>'; }).join('') + '</ul></details>' : '') +
+        '<div style="margin-top:12px"><button class="btn primario" data-cargar="' + i + '"' + (a.listo && f.estado !== 'cargando' ? '' : ' disabled') + '>' +
+        (f.estado === 'cargando' ? 'Cargando…' : a.listo ? 'Cargar esta quincena' : 'Resolvé lo pendiente para cargar') + '</button></div></section>';
+    };
+    var listos = cc.archivos.filter(function (f) { return f.analisis && f.analisis.valido && f.analisis.listo && !f.estado && !f.analizando; });
+    cuerpo.innerHTML = '<section class="tarjeta" style="margin-bottom:16px"><label class="zona-archivo" for="ccArchivo">' + ICO.subir + '<b>Elegí uno o varios cuadros de novedades (.xlsx)</b>' +
+      '<span class="sutil">Se lee el período del cuadro (por ejemplo «2° QNA. NOVIEMBRE 2026»). Si el contador te manda una versión nueva, subila de nuevo: reemplaza la anterior.</span>' +
+      '<input type="file" id="ccArchivo" accept=".xlsx,.xlsm,.xls" multiple style="display:none"></label>' +
+      (listos.length > 1 ? '<div style="margin-top:12px"><button class="btn primario grande" id="ccTodos">Cargar las ' + listos.length + ' quincenas listas</button></div>' : '') + '</section>' +
+      cc.archivos.map(function (f, i) { return { f: f, i: i }; }).sort(function (x, y) {
+        var kx = x.f.analisis && x.f.analisis.valido ? Novedades.clavePeriodo(x.f.analisis.periodo) : 0, ky = y.f.analisis && y.f.analisis.valido ? Novedades.clavePeriodo(y.f.analisis.periodo) : 0;
+        return kx - ky || x.i - y.i;
+      }).map(function (x) { return tarjeta(x.f, x.i); }).join('') +
+      (cc.archivos.some(function (f) { return f.estado === 'cargado'; }) ? '<a class="btn" href="#horas">Ver los totales</a>' : '');
+    $('#ccArchivo').addEventListener('change', function (e) { if (e.target.files.length) leerArchivosCC(e.target.files); e.target.value = ''; });
+    $$('[data-quitar]', cuerpo).forEach(function (b) { b.addEventListener('click', function () { cc.archivos.splice(Number(b.dataset.quitar), 1); dibujarCC(); }); });
+    $$('[data-ref]', cuerpo).forEach(function (inp) { inp.addEventListener('change', function () { cc.archivos[Number(inp.dataset.ref)].referencia = inp.value === '' ? null : Number(inp.value); }); });
+    $$('[data-vincular]', cuerpo).forEach(function (b) { b.addEventListener('click', function () { decidirCC(b.dataset.clave, { accion: 'vincular', empleado_id: Number(b.dataset.vincular) }); }); });
+    $$('[data-elegir]', cuerpo).forEach(function (s) { s.addEventListener('change', function () { if (s.value) decidirCC(s.dataset.clave, { accion: 'vincular', empleado_id: Number(s.value) }); }); });
+    $$('[data-saltear]', cuerpo).forEach(function (b) { b.addEventListener('click', function () { decidirCC(b.dataset.clave, { accion: 'saltear' }); }); });
+    $$('[data-deshacer]', cuerpo).forEach(function (b) { b.addEventListener('click', function () { decidirCC(b.dataset.clave, null); }); });
+    $$('[data-cargar]', cuerpo).forEach(function (b) { b.addEventListener('click', function () { cargarCC(cc.archivos[Number(b.dataset.cargar)]).then(function () { mensaje('Quincena cargada.'); }).catch(function () {}); }); });
+    var todos = $('#ccTodos');
+    if (todos) todos.addEventListener('click', function () {
+      // De a una, en orden de período: si dos archivos son de la misma quincena, queda vigente el último.
+      listos.sort(function (x, y) { return Novedades.clavePeriodo(x.analisis.periodo) - Novedades.clavePeriodo(y.analisis.periodo); })
+        .reduce(function (p, f) { return p.then(function () { return cargarCC(f); }); }, Promise.resolve())
+        .then(function () { mensaje(listos.length + ' quincenas cargadas.'); }).catch(function () {});
     });
   }
 
