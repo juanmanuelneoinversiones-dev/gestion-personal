@@ -947,6 +947,100 @@ if (typeof module !== 'undefined') module.exports = PlanillaHtml;
 </script>
 <script>
 /**
+ * Planilla de entrega de ropa de trabajo y EPP (Resolución 299/11, Anexo I): una hoja A4 horizontal por empleado.
+ * Mismo formato que el formulario oficial (Ropa/FormularioEPP.pdf), sin la marca NEO (decisión del usuario, D41).
+ * Se completa solo el encabezado: empresa (configuración), nombre y apellido, DNI (sale del CUIL) y puesto (categoría).
+ * La tabla de entregas y la información adicional quedan en blanco para llenar a mano.
+ * JS puro (navegador y Node).
+ */
+var EppHtml = (function () {
+  var RENGLONES = 18;
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  /** DNI a partir del CUIL (los 8 dígitos del medio): '20-12345678-9' → '12.345.678'. Vacío si el CUIL no tiene 11 dígitos. */
+  function dniDeCuil(cuil) {
+    var d = String(cuil == null ? '' : cuil).replace(/\D/g, '');
+    if (d.length !== 11) return '';
+    return String(Number(d.slice(2, 10))).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  }
+
+  var CSS =
+    '@page{size:A4 landscape;margin:9mm 10mm}' +
+    '*{box-sizing:border-box}' +
+    'body{margin:0;font-family:"Times New Roman",Times,serif;color:#000;font-size:9.5pt}' +
+    '.hoja{width:277mm;height:190mm;display:flex;flex-direction:column;page-break-after:always;break-after:page;overflow:hidden}' +
+    '.hoja:last-child{page-break-after:auto;break-after:auto}' +
+    '.res{text-align:right;font-weight:bold;font-style:italic;font-size:12pt;line-height:1.1}' +
+    '.marco{border:1px solid #000;flex:1;display:flex;flex-direction:column}' +
+    '.titulo{background:#000;color:#fff;text-align:center;font-weight:bold;font-size:11.5pt;padding:1px 0;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
+    'table{border-collapse:collapse;width:100%;table-layout:fixed}' +
+    'td,th{border:1px solid #000;padding:1px 4px;vertical-align:top;font-weight:normal}' +
+    '.fila td{height:6.2mm;vertical-align:middle;border-top:0}' +
+    '.fila td:first-child,.cajas td:first-child,.entregas td:first-child,.entregas th:first-child,.info td{border-left:0}' +
+    '.fila td:last-child,.cajas td:last-child,.entregas td:last-child,.entregas th:last-child,.info td{border-right:0}' +
+    'sup{font-size:6.5pt;vertical-align:top;margin-right:2px}' +
+    '.dato{font-family:Arial,Helvetica,sans-serif;font-size:10pt;font-weight:bold;margin-left:4px}' +
+    '.cajas td{height:24mm;border-top:0}' +
+    '.cajas .dato{display:block;margin:4px 0 0 10px}' +
+    '.entregas{border-top:3px double #000}' +
+    '.entregas th{height:11mm;text-align:center;vertical-align:bottom;position:relative;padding-top:9px;line-height:1.05}' +
+    '.entregas th sup{position:absolute;left:2px;top:1px}' +
+    '.entregas th:first-child{background:#d9d9d9;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
+    '.entregas td{height:5.75mm;vertical-align:middle;font-size:8.5pt}' +
+    '.info{flex:1}.info td{border-bottom:0;height:100%}' +
+    '.info-wrap{flex:1;display:flex}.info-wrap table{height:100%}';
+
+  function fila(celdas) { return '<table class="fila"><tr>' + celdas.join('') + '</tr></table>'; }
+  function celda(n, etiqueta, valor, ancho) {
+    return '<td' + (ancho ? ' style="width:' + ancho + '%"' : '') + '><sup>(' + n + ')</sup>' + etiqueta + (valor ? '<span class="dato">' + esc(valor) + '</span>' : '') + '</td>';
+  }
+
+  /**
+   * @param {object} p {config: {razon_social, cuit, direccion, localidad, codigo_postal, provincia}, empleado: {apellido_nombre, cuil, categoria} | null}
+   */
+  function hoja(p) {
+    var c = p.config || {}, e = p.empleado || {};
+    var col = [3, 16, 18, 12.5, 7, 8, 9];   // % de cada columna; la firma ocupa el resto
+    var titulos = [['', ''], ['11', 'Producto'], ['12', 'Tipo // Modelo'], ['13', 'Marca'], ['14', 'Posee certificación SI // NO'], ['15', 'Cantidad'], ['16', 'Fecha de entrega'], ['17', 'Firma del trabajador']];
+    var renglones = '';
+    for (var i = 1; i <= RENGLONES; i++) renglones += '<tr><td>' + i + '</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>';
+    return '<section class="hoja">' +
+      '<div class="res">Resolución 299/11, Anexo I</div>' +
+      '<div class="marco">' +
+        '<div class="titulo">ENTREGA DE ROPA DE TRABAJO Y ELEMENTOS DE PROTECCIÓN PERSONAL</div>' +
+        fila([celda(1, 'Razón Social:', c.razon_social, 63), celda(2, 'C.U.I.T.:', c.cuit)]) +
+        fila([celda(3, 'Dirección:', c.direccion, 37), celda(4, 'Localidad:', c.localidad, 18.5), celda(5, 'C.P:', c.codigo_postal, 9), celda(6, 'Provincia:', c.provincia)]) +
+        fila([celda(7, 'Nombre y Apellido del Trabajador:', e.apellido_nombre, 73), celda(8, 'D.N.I.:', dniDeCuil(e.cuil))]) +
+        '<table class="cajas"><tr><td style="width:49%"><sup>(9)</sup>Descripción breve del puesto/s de trabajo en el/los cuales se desempeña el trabajador:' +
+          (e.categoria ? '<span class="dato">' + esc(e.categoria) + '</span>' : '') + '</td>' +
+          '<td><sup>(10)</sup>Elementos de protección personal, necesarios para el trabajador, según el puesto de trabajo:</td></tr></table>' +
+        '<table class="entregas"><colgroup>' + col.map(function (w) { return '<col style="width:' + w + '%">'; }).join('') + '<col></colgroup>' +
+          '<thead><tr>' + titulos.map(function (t) { return '<th>' + (t[0] ? '<sup>(' + t[0] + ')</sup>' : '') + esc(t[1]) + '</th>'; }).join('') + '</tr></thead>' +
+          '<tbody>' + renglones + '</tbody></table>' +
+        '<div class="info-wrap"><table class="info"><tr><td><sup>(18)</sup> Información adicional:</td></tr></table></div>' +
+      '</div></section>';
+  }
+
+  /** Documento para imprimir: una hoja por empleado, en el orden recibido. Sin empleados, una hoja en blanco. */
+  function documento(lote) {
+    var emps = (lote.empleados && lote.empleados.length) ? lote.empleados : [null];
+    return '<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>' + esc(lote.titulo || 'Planillas EPP') + '</title><style>' + CSS + '</style></head><body>' +
+      emps.map(function (e) { return hoja({ config: lote.config, empleado: e }); }).join('') + '</body></html>';
+  }
+
+  return { hoja: hoja, documento: documento, dniDeCuil: dniDeCuil, RENGLONES: RENGLONES };
+})();
+
+if (typeof module !== 'undefined') module.exports = EppHtml;
+
+</script>
+<script>
+/**
  * Normalización y validación de datos (CUIL, nombres, fechas, textos de catálogo).
  * JS puro (Apps Script V8 y Node). Nunca corrige en silencio: devuelve qué cambió para dejar constancia.
  */
@@ -2471,7 +2565,7 @@ if (typeof module !== 'undefined') module.exports = Listado;
       history.replaceState(null, '', '#planillas');
     }
     var titulos = ['Período', 'Qué imprimir', 'Verificar', 'Vista previa'];
-    c.innerHTML = '<div class="encabezado"><div><h1>Planillas de ingreso y salida</h1><p class="sutil">Una hoja A4 por empleado. Numeración alfabética global del período.</p></div></div>' +
+    c.innerHTML = '<div class="encabezado"><div><h1>Planillas de ingreso y salida</h1><p class="sutil">Una hoja A4 por empleado. Numeración alfabética global del período.</p></div><a class="btn" href="#epp">Planillas EPP →</a></div>' +
       '<div class="pasos">' + titulos.map(function (t, i) { var n = i + 1;
         return '<button class="paso' + (n === asis.paso ? ' actual' : n < asis.paso ? ' hecho' : '') + '" data-paso="' + n + '"><span class="n">' + (n < asis.paso ? '✓' : n) + '</span>' + t + '</button>'; }).join('') + '</div>' +
       '<div id="pasoCuerpo" class="paso-cuerpo"></div>';
@@ -2666,6 +2760,24 @@ if (typeof module !== 'undefined') module.exports = Listado;
     $('#lFrame').srcdoc = html;
   }
 
+  // ---------- PLANILLAS EPP (Res. 299/11, Anexo I) ----------
+  pantallas.epp = function (c) {
+    $$('#nav a').forEach(function (a) { a.classList.toggle('activo', a.dataset.p === 'planillas'); });
+    var emps = D.empleados.filter(function (e) { return e.estado === 'activo'; }).sort(porNombre);
+    var falta = ['direccion', 'localidad', 'codigo_postal', 'provincia'].some(function (k) { return !D.config[k]; });
+    c.innerHTML = '<div class="encabezado"><div><h1>Planillas EPP</h1><p class="sutil">Entrega de ropa de trabajo y elementos de protección personal (Res. 299/11, Anexo I). Una hoja A4 horizontal por empleado activo, en orden alfabético, con empresa, nombre, DNI y puesto; la tabla queda en blanco.</p></div>' +
+      '<div style="display:flex;gap:10px;flex-wrap:wrap"><a class="btn" href="#planillas">← Planillas de ingreso y salida</a><button class="btn" id="eppPdf">Guardar como PDF</button>' +
+      '<button class="btn primario" id="eppImp">' + ICO.imprimir.replace('<svg', '<svg width="16" height="16"') + ' Imprimir</button></div></div>' +
+      (falta ? '<section class="tarjeta" style="margin-bottom:16px"><p>Faltan datos de la empresa para el encabezado (dirección, localidad, código postal o provincia).' +
+        (esAdmin() ? ' <a href="#configuracion">Completalos en Configuración → Empresa</a>.' : ' Pedile a un administrador que los complete en Configuración.') + '</p></section>' : '') +
+      '<div class="sutil" style="margin-bottom:8px">' + emps.length + (emps.length === 1 ? ' empleado activo' : ' empleados activos') + ' · ' + emps.length + (emps.length === 1 ? ' hoja' : ' hojas') + ' · DNI tomado del CUIL</div>' +
+      '<iframe id="eppFrame" class="vista-previa" style="height:62vh;background:#fff" title="Vista previa de las planillas EPP"></iframe>';
+    $('#eppFrame').srcdoc = EppHtml.documento({ config: D.config, empleados: emps, titulo: 'Planillas EPP ' + HOY_ISO });
+    function imprimir() { var w = $('#eppFrame').contentWindow; w.focus(); w.print(); }
+    $('#eppImp').addEventListener('click', imprimir);
+    $('#eppPdf').addEventListener('click', imprimir);
+  };
+
   // ---------- HISTORIAL DE EMISIONES ----------
   pantallas.historial = function (c) {
     var lista = D.emisiones || [];
@@ -2699,7 +2811,11 @@ if (typeof module !== 'undefined') module.exports = Listado;
       '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn" id="cfMiPin">Cambiar mi contraseña</button><button class="btn" id="cfSalir">Salir (cambiar de usuario)</button></div></section>' +
       (admin ? seccionUsuarios() : '') +
       (admin ? '<section class="tarjeta"><h2>Empresa</h2><div class="form"><label class="ancho">Razón social (encabezado de planillas)<input type="text" id="cfRazon" value="' + esc(D.config.razon_social || '') + '"></label>' +
-      '<label class="ancho">CUIT<input type="text" id="cfCuit" value="' + esc(D.config.cuit || '') + '"></label></div><div style="margin-top:14px"><button class="btn primario" id="cfGuardar">Guardar</button></div></section>' : '') +
+      '<label class="ancho">CUIT<input type="text" id="cfCuit" value="' + esc(D.config.cuit || '') + '"></label>' +
+      '<label class="ancho">Dirección (planillas EPP)<input type="text" id="cfDir" value="' + esc(D.config.direccion || '') + '"></label>' +
+      '<label>Localidad<input type="text" id="cfLoc" value="' + esc(D.config.localidad || '') + '"></label>' +
+      '<label>Código postal<input type="text" id="cfCp" value="' + esc(D.config.codigo_postal || '') + '"></label>' +
+      '<label>Provincia<input type="text" id="cfProv" value="' + esc(D.config.provincia || '') + '"></label></div><div style="margin-top:14px"><button class="btn primario" id="cfGuardar">Guardar</button></div></section>' : '') +
       '<section class="tarjeta"><h2>Apariencia</h2><div class="form" style="margin-bottom:6px"><label class="ancho">Tema<select id="cTema">' +
       [['claro', 'Claro'], ['oscuro', 'Oscuro'], ['sistema', 'Según Windows (claro u oscuro)']].map(function (t) { return '<option value="' + t[0] + '"' + (temaElegido() === t[0] ? ' selected' : '') + '>' + t[1] + '</option>'; }).join('') +
       '</select><span class="ayuda">Se guarda en esta PC. Las planillas y listados se imprimen igual (en blanco).</span></label></div><label class="interruptor"><span><b>Fondo cálido</b><br><span class="sutil" style="font-size:13px">Tonos naranja suaves detrás del vidrio. Por defecto, neutro.</span></span>' +
@@ -2739,7 +2855,7 @@ if (typeof module !== 'undefined') module.exports = Listado;
     $('#cfNuevoUsr').addEventListener('click', function () { dialogoUsuario(null); });
     $('#cfActividad').addEventListener('click', dialogoActividad);
     $('#cfGuardar').addEventListener('click', function () {
-      guardar(this, api('guardarConfiguracion', { razon_social: val('#cfRazon'), cuit: val('#cfCuit') }), 'Datos de la empresa guardados.').catch(function () {});
+      guardar(this, api('guardarConfiguracion', { razon_social: val('#cfRazon'), cuit: val('#cfCuit'), direccion: val('#cfDir'), localidad: val('#cfLoc'), codigo_postal: val('#cfCp'), provincia: val('#cfProv') }), 'Datos de la empresa guardados.').catch(function () {});
     });
     $('#cfNuevaCat').addEventListener('click', function () { dialogoCategoriaCatalogo(null); });
     $$('[data-cat]', c).forEach(function (b) { b.addEventListener('click', function () { dialogoCategoriaCatalogo(D.categorias.filter(function (k) { return k.id === Number(b.dataset.cat); })[0]); }); });
