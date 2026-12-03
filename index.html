@@ -504,6 +504,14 @@ body.sin-sesion .contenido { grid-column: 1 / 3; }
 .tabla-scroll { overflow-x: auto; }
 
 /* Planillas: elegir entre Ingreso y salida y EPP */
+.segmentado { display: inline-flex; gap: 4px; padding: 3px; border-radius: 999px; background: var(--vidrio); border: 1px solid var(--borde-vidrio); }
+.segmentado button { border: 0; background: transparent; color: var(--negro-60); font: inherit; font-size: 13px; font-weight: 600; padding: 6px 14px; border-radius: 999px; cursor: pointer; }
+.segmentado button:hover { color: var(--negro); }
+.segmentado button.elegido { background: var(--negro); color: var(--blanco-texto, #fff); }
+body.oscuro .segmentado button.elegido, body.oscuro .tipo-planilla button.elegido { color: #212121; }
+.graf-tip { position: fixed; z-index: 50; pointer-events: none; max-width: 300px; padding: 7px 10px; border-radius: 8px; font-size: 12.5px; background: var(--negro); color: #fff; box-shadow: var(--sombra); }
+body.oscuro .graf-tip { color: #212121; }
+@media (max-width: 760px) { .graf-fila { grid-template-columns: 1fr 70px !important; } .graf-fila .graf-nombre { grid-column: 1 / -1; } }
 .tipo-planilla { display: inline-flex; gap: 4px; padding: 4px; margin-bottom: 18px; border-radius: 999px; background: var(--vidrio); border: 1px solid var(--borde-vidrio); box-shadow: var(--sombra); }
 .tipo-planilla button { border: 0; background: transparent; color: var(--negro-60); font: inherit; font-size: 14px; font-weight: 600; padding: 8px 18px; border-radius: 999px; cursor: pointer; }
 .tipo-planilla button:hover { color: var(--negro); }
@@ -1043,6 +1051,88 @@ var EppHtml = (function () {
 })();
 
 if (typeof module !== 'undefined') module.exports = EppHtml;
+
+</script>
+<script>
+/**
+ * Gráficos de Empleados: cuántos empleados de cada categoría hay en cada cuadrilla u obra, y su porcentaje.
+ * JS puro (navegador y Node). La interfaz dibuja barras apiladas y una tabla con este resultado.
+ */
+var Graficos = (function () {
+  var MAX_CATEGORIAS = 6;   // con más, las de menos gente se juntan en «Otras» (no hay colores de marca para más)
+  var OTRAS = 'Otras';
+  var SIN = { cuadrilla: 'Sin cuadrilla', obra: 'Sin obra' };
+
+  function porTexto(a, b) { return String(a).localeCompare(String(b), 'es', { sensitivity: 'base' }); }
+  function nombreCat(e) { return e.categoria || 'Sin categoría'; }
+
+  /**
+   * Orden fijo de las categorías (define su color): de más a menos gente en `universo`
+   * (todos los activos, sin filtros: así filtrar no cambia el color de una categoría).
+   * Si hay más de MAX_CATEGORIAS, las primeras MAX-1 conservan su nombre y el resto pasa a «Otras».
+   */
+  function ordenCategorias(universo) {
+    var n = {};
+    universo.forEach(function (e) { var k = nombreCat(e); n[k] = (n[k] || 0) + 1; });
+    var orden = Object.keys(n).sort(function (a, b) { return n[b] - n[a] || porTexto(a, b); });
+    if (orden.length <= MAX_CATEGORIAS) return orden;
+    return orden.slice(0, MAX_CATEGORIAS - 1).concat([OTRAS]);
+  }
+
+  /**
+   * @param empleados los que se grafican (ya filtrados)
+   * @param por 'cuadrilla' | 'obra'
+   * @param orden resultado de ordenCategorias (colores estables)
+   * @returns {{total, categorias:[nombre], grupos:[{nombre, total, cant:{cat:n}}], totales:{cat:n}}}
+   */
+  function cruce(empleados, por, orden) {
+    var visibles = {}, grupos = {}, totales = {};
+    orden.forEach(function (c) { visibles[c] = 1; });
+    empleados.forEach(function (e) {
+      var g = e[por] || SIN[por];
+      var c = nombreCat(e);
+      if (!visibles[c]) c = visibles[OTRAS] ? OTRAS : c;
+      var x = grupos[g] = grupos[g] || { nombre: g, total: 0, cant: {}, sin: g === SIN[por] };
+      x.total++; x.cant[c] = (x.cant[c] || 0) + 1;
+      totales[c] = (totales[c] || 0) + 1;
+    });
+    // Categorías presentes, en el orden fijo (una categoría nueva sin lugar en el orden va al final).
+    var cats = orden.filter(function (c) { return totales[c]; })
+      .concat(Object.keys(totales).filter(function (c) { return orden.indexOf(c) < 0; }).sort(porTexto));
+    var lista = Object.keys(grupos).map(function (k) { return grupos[k]; })
+      .sort(function (a, b) { return (a.sin - b.sin) || (b.total - a.total) || porTexto(a.nombre, b.nombre); });
+    return { total: empleados.length, categorias: cats, grupos: lista, totales: totales };
+  }
+
+  /** Porcentaje con un decimal como máximo (12 → '12 %', 12.5 → '12,5 %'). */
+  function pct(n, de) {
+    if (!de) return '0 %';
+    var v = Math.round(n / de * 1000) / 10;
+    return String(v).replace('.', ',') + ' %';
+  }
+
+  /** Tabla para exportar o imprimir: filas por grupo, columnas por categoría con cantidad y %. base: 'total' | 'grupo'. */
+  function tabla(r, por, base) {
+    var enc = [por === 'obra' ? 'Obra' : 'Cuadrilla'];
+    r.categorias.forEach(function (c) { enc.push(c, '% ' + c); });
+    enc.push('Total', '% del total');
+    var filas = r.grupos.map(function (g) {
+      var f = [g.nombre];
+      r.categorias.forEach(function (c) { var n = g.cant[c] || 0; f.push(n, pct(n, base === 'grupo' ? g.total : r.total)); });
+      f.push(g.total, pct(g.total, r.total));
+      return f;
+    });
+    var tot = ['Total'];
+    r.categorias.forEach(function (c) { tot.push(r.totales[c], pct(r.totales[c], r.total)); });
+    tot.push(r.total, r.total ? '100 %' : '0 %');
+    filas.push(tot);
+    return { enc: enc, filas: filas };
+  }
+
+  return { ordenCategorias: ordenCategorias, cruce: cruce, pct: pct, tabla: tabla, MAX_CATEGORIAS: MAX_CATEGORIAS, OTRAS: OTRAS };
+})();
+
+if (typeof module !== 'undefined') module.exports = Graficos;
 
 </script>
 <script>
@@ -2230,7 +2320,7 @@ if (typeof module !== 'undefined') module.exports = Listado;
     if (location.hash.indexOf('?') >= 0) history.replaceState(null, '', '#empleados');
     c.innerHTML =
       '<div class="encabezado"><div><h1>Empleados</h1><p class="sutil">Todos los registros se conservan; los dados de baja quedan como inactivos.</p></div>' +
-      '<div style="display:flex;gap:10px"><button class="btn" id="imprimirListado">' + ICO.imprimir.replace('<svg', '<svg width="16" height="16"') + ' Imprimir listado</button><button class="btn primario" id="nuevo">+ Registrar empleado</button></div></div>' +
+      '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">' + segmentado('vistaSel', estadoTabla.vista || 'lista', [['lista', 'Lista'], ['graficos', 'Gráficos']]) + '<button class="btn" id="imprimirListado">' + ICO.imprimir.replace('<svg', '<svg width="16" height="16"') + ' Imprimir listado</button><button class="btn primario" id="nuevo">+ Registrar empleado</button></div></div>' +
       '<div class="herramientas">' +
       '<div class="buscar">' + ICO.buscar + '<input type="text" id="q" placeholder="Buscar por apellido, nombre, CUIL o n.º interno" value="' + esc(estadoTabla.q) + '"></div>' +
       '<select id="fEstado"><option value="">Todos los estados</option><option value="activo">Activos</option><option value="inactivo">Inactivos</option></select>' +
@@ -2238,10 +2328,10 @@ if (typeof module !== 'undefined') module.exports = Listado;
       '<select id="fCat"><option value="">Todas las categorías</option><option value="__mensual">Planilla mensual (serenos)</option>' + opciones(D.categorias.map(function (x) { return x.nombre; }), null) + '</select>' +
       '<select id="fCuad">' + opciones(D.cuadrillas.map(function (x) { return x.nombre; }), null, 'Todas las cuadrillas') + '</select>' +
       '</div>' +
-      '<div class="tabla-env"><table class="datos"><thead><tr><th class="chk"><input type="checkbox" id="todos" aria-label="Seleccionar todos"></th>' +
+      '<div class="tabla-env" id="listaEnv"><table class="datos"><thead><tr><th class="chk"><input type="checkbox" id="todos" aria-label="Seleccionar todos"></th>' +
       th('apellido_nombre', 'Apellido y nombre') + th('cuil', 'CUIL') + th('categoria', 'Categoría') + th('cuadrilla', 'Cuadrilla') +
       th('obra', 'Obra') + th('estado', 'Estado') + th('fecha_ingreso_iso', 'Ingreso') +
-      '</tr></thead><tbody id="filas"></tbody></table><div class="pie-tabla" id="pieTabla"></div></div>' +
+      '</tr></thead><tbody id="filas"></tbody></table><div class="pie-tabla" id="pieTabla"></div></div><div id="graficos" hidden></div>' +
       '<div class="barra-seleccion" id="barraSel"><span id="cantSel"></span><span style="flex:1"></span>' +
       '<button class="btn" id="bReasignar">Reasignar obra</button><button class="btn" id="bCategoria">Cambiar categoría</button><button class="btn" id="bBaja">Dar de baja</button><button class="btn texto" id="bLimpiar" style="color:#fff">Cancelar</button></div>';
     $('#fEstado').value = estadoTabla.estado; $('#fObra').value = estadoTabla.obra; $('#fCat').value = estadoTabla.cat; $('#fCuad').value = estadoTabla.cuad;
@@ -2260,6 +2350,8 @@ if (typeof module !== 'undefined') module.exports = Listado;
     $('#bBaja').addEventListener('click', function () { dialogoBaja(sel()); });
     $('#bLimpiar').addEventListener('click', function () { estadoTabla.sel = {}; dibujarFilas(); });
     dibujarFilas();
+    $$('#vistaSel button').forEach(function (b) { b.addEventListener('click', function () { estadoTabla.vista = b.dataset.v; aplicarVistaEmpleados(); }); });
+    if (estadoTabla.vista === 'graficos') aplicarVistaEmpleados();
     $('#q').focus();
     // #empleados?ficha=ID (avisos de Inicio): abre la ficha y saca el parámetro, para que no se vuelva a abrir al refrescar.
     if (params.has('ficha')) {
@@ -2267,6 +2359,114 @@ if (typeof module !== 'undefined') module.exports = Listado;
       if (empleado(idF)) abrirFicha(idF);
     }
   };
+  // ---------- GRÁFICOS (Empleados → selector Lista | Gráficos): categorías por cuadrilla u obra, con los mismos filtros de la lista ----------
+  // Solo colores de la marca (naranja, negro y sus tonos). Orden fijo por categoría (no por posición); validado con
+  // el verificador de paletas: se distinguen también con daltonismo. El modo oscuro tiene sus propios tonos.
+  var PALETA_GRAF = { claro: ['#FF5527', '#212121', '#FF9C80', '#767676', '#A8381A', '#B5B5B5'], oscuro: ['#FF5527', '#E6E6E6', '#C2421E', '#8F8F8F', '#FFB29C', '#6E6E6E'] };
+  var CSS_GRAF =
+    '.graf-leyenda{display:flex;flex-wrap:wrap;gap:6px 18px;margin:4px 0 14px;font-size:13px}' +
+    '.graf-leyenda span{display:inline-flex;align-items:center;gap:7px}.graf-leyenda i{width:12px;height:12px;border-radius:3px;display:inline-block;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
+    '.graf-leyenda b{font-weight:600}.graf-leyenda em{font-style:normal;color:var(--negro-60,#7a7a7a)}' +
+    '.graf-fila{display:grid;grid-template-columns:minmax(110px,190px) 1fr 104px;gap:12px;align-items:center;padding:5px 0}' +
+    '.graf-nombre{font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
+    '.graf-barra{display:flex;gap:2px;height:22px}' +
+    '.graf-seg{height:100%;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;min-width:3px;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
+    '.graf-seg:first-child{border-radius:4px 0 0 4px}.graf-seg:last-child{border-radius:0 4px 4px 0}.graf-seg:only-child{border-radius:4px}' +
+    '.graf-total{font-size:13px;text-align:right;white-space:nowrap}.graf-total em{font-style:normal;color:var(--negro-60,#7a7a7a);margin-left:4px}' +
+    '.graf-tabla td.n,.graf-tabla th.n{text-align:right}.graf-tabla td small{color:var(--negro-60,#7a7a7a);margin-left:4px}.graf-tabla tr.tot td{font-weight:700}';
+  if (!document.getElementById('cssGraf')) { var stG = document.createElement('style'); stG.id = 'cssGraf'; stG.textContent = CSS_GRAF; document.head.appendChild(stG); }
+
+  function colorCat(orden, cat, oscuro) {
+    var p = PALETA_GRAF[oscuro ? 'oscuro' : 'claro'], i = orden.indexOf(cat);
+    return p[i >= 0 && i < p.length ? i : p.length - 1];
+  }
+  function textoSobre(hex) {   // número dentro del segmento: tinta oscura sobre tonos claros, blanca sobre oscuros
+    var n = parseInt(hex.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+    return (0.299 * r + 0.587 * g + 0.114 * b) > 150 ? '#212121' : '#fff';
+  }
+  function datosGraficos() {
+    var por = estadoTabla.agrupar || 'cuadrilla';
+    var orden = Graficos.ordenCategorias(activos());
+    return { por: por, orden: orden, r: Graficos.cruce(filtrados(), por, orden), base: estadoTabla.base || 'total' };
+  }
+  function htmlGraficos(d, oscuro) {
+    var r = d.r, max = Math.max.apply(null, r.grupos.map(function (g) { return g.total; }).concat([1]));
+    var deQue = d.por === 'obra' ? 'de la obra' : 'de la cuadrilla';
+    var leyenda = '<div class="graf-leyenda">' + r.categorias.map(function (c) {
+      return '<span><i style="background:' + colorCat(d.orden, c, oscuro) + '"></i><b>' + esc(c) + '</b><em>' + r.totales[c] + ' · ' + Graficos.pct(r.totales[c], r.total) + '</em></span>'; }).join('') + '</div>';
+    var barras = r.grupos.map(function (g) {
+      var segs = r.categorias.filter(function (c) { return g.cant[c]; }).map(function (c) {
+        var n = g.cant[c], col = colorCat(d.orden, c, oscuro);
+        var tip = c + ' en ' + g.nombre + ': ' + n + ' · ' + Graficos.pct(n, r.total) + ' del total · ' + Graficos.pct(n, g.total) + ' ' + deQue;
+        return '<div class="graf-seg" data-tip="' + esc(tip) + '" style="flex:0 0 calc(' + (n / max * 100) + '% - 2px);background:' + col + ';color:' + textoSobre(col) + '">' + (n / max >= 0.07 ? n : '') + '</div>';
+      }).join('');
+      return '<div class="graf-fila"><div class="graf-nombre" title="' + esc(g.nombre) + '">' + esc(g.nombre) + '</div><div class="graf-barra">' + segs + '</div>' +
+        '<div class="graf-total"><b>' + g.total + '</b><em>' + Graficos.pct(g.total, r.total) + '</em></div></div>';
+    }).join('');
+    var pctCelda = function (n, g) { return d.base === 'grupo' ? Graficos.pct(n, g.total) : Graficos.pct(n, r.total); };
+    var tabla = '<table class="datos graf-tabla"><thead><tr><th>' + (d.por === 'obra' ? 'Obra' : 'Cuadrilla') + '</th>' +
+      r.categorias.map(function (c) { return '<th class="n">' + esc(c) + '</th>'; }).join('') + '<th class="n">Total</th></tr></thead><tbody>' +
+      r.grupos.map(function (g) {
+        return '<tr><td>' + esc(g.nombre) + '</td>' + r.categorias.map(function (c) { var n = g.cant[c] || 0;
+          return '<td class="n">' + (n ? n + '<small>' + pctCelda(n, g) + '</small>' : '<span class="sutil">—</span>') + '</td>'; }).join('') +
+          '<td class="n"><b>' + g.total + '</b><small>' + Graficos.pct(g.total, r.total) + '</small></td></tr>';
+      }).join('') +
+      '<tr class="tot"><td>Total</td>' + r.categorias.map(function (c) { return '<td class="n">' + r.totales[c] + '<small>' + Graficos.pct(r.totales[c], r.total) + '</small></td>'; }).join('') +
+      '<td class="n">' + r.total + '<small>100 %</small></td></tr></tbody></table>';
+    return { leyenda: leyenda, barras: barras, tabla: tabla };
+  }
+  function segmentado(id, valor, opciones) {
+    return '<div class="segmentado" id="' + id + '">' + opciones.map(function (o) {
+      return '<button data-v="' + o[0] + '"' + (valor === o[0] ? ' class="elegido"' : '') + '>' + o[1] + '</button>'; }).join('') + '</div>';
+  }
+  function dibujarGraficos() {
+    var cont = $('#graficos'); if (!cont) return;
+    var d = datosGraficos(), r = d.r;
+    var oscuro = document.body.classList.contains('oscuro');
+    var h = htmlGraficos(d, oscuro);
+    var grupoTxt = d.por === 'obra' ? 'cada obra' : 'cada cuadrilla';
+    cont.innerHTML = '<div class="herramientas" style="margin-bottom:12px"><span class="sutil">Agrupar por</span>' +
+      segmentado('gPor', d.por, [['cuadrilla', 'Cuadrilla'], ['obra', 'Obra']]) +
+      '<span class="sutil" style="margin-left:8px">Porcentaje</span>' + segmentado('gBase', d.base, [['total', 'Del total'], ['grupo', 'Dentro de ' + grupoTxt]]) +
+      '<span style="flex:1"></span><button class="btn" id="gExcel">Exportar a Excel</button><button class="btn" id="gImp">' + ICO.imprimir.replace('<svg', '<svg width="16" height="16"') + ' Imprimir</button></div>' +
+      (r.total ? '<section class="tarjeta" style="margin-bottom:16px"><h2>Categorías por ' + (d.por === 'obra' ? 'obra' : 'cuadrilla') + '</h2>' +
+        '<p class="sutil" style="margin-top:-4px">' + r.total + (r.total === 1 ? ' empleado' : ' empleados') + ' con los filtros de arriba · el % de cada barra es sobre ese total</p>' +
+        h.leyenda + h.barras + '</section>' +
+        '<div class="tabla-env">' + h.tabla + '</div>' +
+        '<p class="sutil" style="font-size:13px;margin-top:8px">En la tabla, el % de cada celda es ' + (d.base === 'grupo' ? 'dentro de ' + grupoTxt : 'sobre el total') + '.</p>'
+      : '<section class="tarjeta"><p class="sutil">Ningún empleado coincide con los filtros.</p></section>') +
+      '<div class="graf-tip" id="gTip" hidden></div>';
+    $$('#gPor button', cont).forEach(function (b) { b.addEventListener('click', function () { estadoTabla.agrupar = b.dataset.v; dibujarGraficos(); }); });
+    $$('#gBase button', cont).forEach(function (b) { b.addEventListener('click', function () { estadoTabla.base = b.dataset.v; dibujarGraficos(); }); });
+    var tip = $('#gTip');
+    $$('[data-tip]', cont).forEach(function (s) {
+      s.addEventListener('mousemove', function (ev) { tip.hidden = false; tip.textContent = s.dataset.tip; tip.style.left = (ev.clientX + 14) + 'px'; tip.style.top = (ev.clientY + 14) + 'px'; });
+      s.addEventListener('mouseleave', function () { tip.hidden = true; });
+    });
+    var titulo = 'Categorías por ' + (d.por === 'obra' ? 'obra' : 'cuadrilla');
+    $('#gExcel').addEventListener('click', function () {
+      var t = Graficos.tabla(r, d.por, d.base);
+      exportarExcel(this, titulo, t.enc, t.filas, titulo + ' ' + HOY_ISO);
+    });
+    $('#gImp').addEventListener('click', function () {
+      var hp = htmlGraficos(d, false);
+      var html = '<!DOCTYPE html><html><head><meta charset="utf-8"><style>' + cssImpresion(r.categorias.length > 4) + CSS_GRAF + '.graf-tabla td{white-space:nowrap}h2{font-size:11pt}</style></head><body>' +
+        encabezadoImpresion(titulo, 'Generado: ' + Validaciones.textoFecha(HOY_ISO) + '<br><b>' + r.total + ' empleados</b> · ' + esc(Listado.titulo(estadoTabla))) +
+        hp.leyenda + hp.barras + '<h2>Detalle (% ' + (d.base === 'grupo' ? 'dentro de ' + grupoTxt : 'sobre el total') + ')</h2>' + hp.tabla + '</body></html>';
+      var f = $('#gFrame');
+      if (!f) { f = document.createElement('iframe'); f.id = 'gFrame'; f.style.cssText = 'position:fixed;width:0;height:0;border:0;left:-9999px'; document.body.appendChild(f); }
+      f.onload = function () { f.onload = null; f.contentWindow.focus(); f.contentWindow.print(); };
+      f.srcdoc = html;
+    });
+  }
+  function aplicarVistaEmpleados() {
+    var g = estadoTabla.vista === 'graficos';
+    $('#listaEnv').hidden = g;
+    $('#graficos').hidden = !g;
+    if (g) { estadoTabla.sel = {}; $('#barraSel').classList.remove('visible'); dibujarGraficos(); }
+    $$('#vistaSel button').forEach(function (b) { b.classList.toggle('elegido', b.dataset.v === (estadoTabla.vista || 'lista')); });
+  }
+
   function th(col, t) { return '<th class="ord" data-c="' + col + '">' + t + (estadoTabla.orden === col ? '<span class="flecha">' + (estadoTabla.dir > 0 ? '▲' : '▼') + '</span>' : '') + '</th>'; }
   function filtrados() {
     var q = Padron.claveNombre(estadoTabla.q);
@@ -2287,6 +2487,7 @@ if (typeof module !== 'undefined') module.exports = Listado;
     });
   }
   function dibujarFilas() {
+    if (estadoTabla.vista === 'graficos') dibujarGraficos();
     var r = filtrados();
     $('#filas').innerHTML = r.map(function (e, i) {
       var sel = !!estadoTabla.sel[e.id];
