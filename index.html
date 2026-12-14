@@ -378,6 +378,9 @@ table.pedido th.quitar-col { width: 44px; }
 table.pedido label.art { display: flex; gap: 6px; align-items: center; }
 table.pedido input.talle { width: 100%; min-width: 0; padding: 6px 8px; }
 .ayuda-talle { font-size: 12px; color: var(--negro-60); margin-top: 2px; }
+.ayuda-talle.cambia { color: var(--negro); font-weight: 600; }
+.ayuda-talle.cambia::before { content: ''; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--naranja); margin-right: 5px; vertical-align: middle; }
+table.pedido input.talle[data-apagado] { color: var(--negro-60); background: transparent; }
 tr.fila-alerta td { padding-top: 0; }
 .alerta-ropa { display: flex; justify-content: flex-start; flex-wrap: wrap; gap: 6px 16px; align-items: center; padding: 8px 12px; margin: 4px 0; border-radius: 10px;
   background: var(--aviso-fondo); font-size: 14px; border-left: 3px solid var(--naranja); }
@@ -4357,7 +4360,7 @@ if (typeof module !== 'undefined') module.exports = Novedades;
     var al = alertasPedido(), porClave = {};
     al.forEach(function (a) { porClave[a.clave] = a; });
     Object.keys(ped.ignorar).forEach(function (k) { if (!porClave[k]) delete ped.ignorar[k]; });
-    if (!ped.filas.length) cont.innerHTML = '<p class="sutil">Todavía no agregaste empleados. Buscalos arriba; el talle sale de la ficha y se puede cambiar acá (si lo cambiás, se actualiza la ficha).</p>';
+    if (!ped.filas.length) cont.innerHTML = '<p class="sutil">Todavía no agregaste empleados. Buscalos arriba; el talle sale de la ficha y se puede cambiar acá mismo (si lo cambiás, se tilda el artículo y al confirmar se actualiza la ficha).</p>';
     else cont.innerHTML = '<div class="tabla-env"><table class="datos pedido"><thead><tr><th>Apellido y nombre</th>' +
       Ropa.POR_EMPLEADO.map(function (a) { return '<th class="art-col">' + Ropa.ARTICULOS[a].nombre + '</th>'; }).join('') + '<th class="quitar-col" aria-label="Quitar"></th></tr></thead><tbody>' +
       ped.filas.map(function (f, i) {
@@ -4365,10 +4368,11 @@ if (typeof module !== 'undefined') module.exports = Novedades;
         var celdas = Ropa.POR_EMPLEADO.map(function (a) {
           var x = f.arts[a], k = Ropa.claveAlerta(f.empleado_id, a);
           if (x.on && porClave[k]) alertasFila.push(porClave[k]);
-          var cambia = x.on && x.talle.trim() && Ropa.talle(x.talle) !== (e[Ropa.ARTICULOS[a].campo] || '');
+          var enFicha = e[Ropa.ARTICULOS[a].campo] || '';
+          var cambia = x.on && x.talle.trim() && Ropa.talle(x.talle) !== enFicha;
           return '<td><label class="art"><input type="checkbox" data-art="' + i + '|' + a + '"' + (x.on ? ' checked' : '') + ' aria-label="Pedir ' + Ropa.ARTICULOS[a].nombre.toLowerCase() + '">' +
-            '<input type="text" class="talle" data-talle="' + i + '|' + a + '" value="' + esc(x.talle) + '" placeholder="talle"' + (x.on ? '' : ' disabled') + ' aria-label="Talle de ' + Ropa.ARTICULOS[a].nombre.toLowerCase() + '"></label>' +
-            (cambia ? '<div class="ayuda-talle">se actualiza la ficha</div>' : '') + '</td>';
+            '<input type="text" class="talle" data-talle="' + i + '|' + a + '" value="' + esc(x.talle) + '" placeholder="talle"' + (x.on ? '' : ' data-apagado="1"') + ' title="Talle sugerido de la ficha: se puede cambiar" aria-label="Talle de ' + Ropa.ARTICULOS[a].nombre.toLowerCase() + '"></label>' +
+            (cambia ? '<div class="ayuda-talle cambia">' + (enFicha ? 'ficha: ' + esc(enFicha) + ' → se actualiza' : 'se carga en la ficha') + '</div>' : '') + '</td>';
         }).join('');
         var nada = !Ropa.POR_EMPLEADO.some(function (a) { return f.arts[a].on; });
         return '<tr><td><b>' + esc(e ? e.apellido_nombre : '?') + '</b>' + (nada ? '<div class="sutil" style="font-size:12px">Tildá al menos un artículo</div>' : '') + '</td>' + celdas +
@@ -4383,7 +4387,13 @@ if (typeof module !== 'undefined') module.exports = Novedades;
       if (k.checked) { var t = $('[data-talle="' + k.dataset.art + '"]'); if (t && !t.value) t.focus(); }
     }); });
     $$('[data-talle]', cont).forEach(function (t) {
-      t.addEventListener('input', function () { var p = t.dataset.talle.split('|'); ped.filas[p[0]].arts[p[1]].talle = t.value; resumenPedido(); });
+      t.addEventListener('input', function () {
+        var p = t.dataset.talle.split('|'), x = ped.filas[p[0]].arts[p[1]];
+        x.talle = t.value;
+        // Cambiar el talle es pedir ese artículo: se tilda solo (sin redibujar, para no perder el cursor).
+        if (!x.on && t.value.trim()) { x.on = true; t.removeAttribute('data-apagado'); var k = $('[data-art="' + t.dataset.talle + '"]', cont); if (k) k.checked = true; }
+        resumenPedido();
+      });
       t.addEventListener('change', function () { dibujarRenglones(); });
     });
     $$('[data-quitar]', cont).forEach(function (b) { b.addEventListener('click', function () {
@@ -4449,7 +4459,8 @@ if (typeof module !== 'undefined') module.exports = Novedades;
     api('crearPedido', d).then(function (r) {
       actualizarVista(r.vista, r.marca);
       ped.filas = []; ped.sueltos = []; ped.ignorar = {}; ped.obs = ''; ped.ver = r.resultado.pedido.id;
-      mensaje('Pedido n.º ' + r.resultado.pedido.id + ' confirmado.');
+      var nt = r.resultado.talles_actualizados || 0;
+      mensaje('Pedido n.º ' + r.resultado.pedido.id + ' confirmado.' + (nt ? ' ' + (nt === 1 ? 'Se actualizó 1 talle' : 'Se actualizaron ' + nt + ' talles') + ' en las fichas.' : ''));
       var c = $('#contenido'); pantallas.pedidos(c); c.scrollTop = 0;
     }).catch(function (e) { boton.classList.remove('ocupado'); mostrarError(e); });
   }
